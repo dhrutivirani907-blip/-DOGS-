@@ -169,35 +169,24 @@ function updateAdsgramTaskClaimGate(){
  const claim=task.querySelector('[slot="claim"]');
  if(claim){
   const allowed=adsgramTaskClaimAllowed();
-  claim.style.setProperty('display',allowed?'inline-block':'none','important');
   claim.style.setProperty('visibility',allowed?'visible':'hidden','important');
+  claim.style.setProperty('opacity',allowed?'1':'0','important');
+  claim.style.setProperty('pointer-events',allowed?'auto':'none','important');
   claim.setAttribute('aria-hidden',allowed?'false':'true');
- }
- if(adsgramTaskOpenedAt&&!adsgramTaskClaimAllowed()){
-  const left=Math.max(0,Math.ceil((ADSGRAM_TASK_MIN_MS-adsgramTaskElapsed())/1000));
-  const note=document.getElementById('adsgramTaskNote');
-  if(note)note.textContent='Stay on the task page for at least 10 seconds. '+left+'s remaining.';
  }
 }
 function markAdsgramTaskOpened(){
- if(!adsgramTaskOpenedAt){
-  adsgramTaskOpenedAt=Date.now();
-  adsgramTaskEarlyReturnShown=false;
-  adsgramTaskPageWasHidden=false;
-  if(adsgramTaskGateTimer)clearInterval(adsgramTaskGateTimer);
-  adsgramTaskGateTimer=setInterval(updateAdsgramTaskClaimGate,200);
- }
+ if(adsgramTaskOpenedAt)return;
+ adsgramTaskOpenedAt=Date.now();
+ adsgramTaskEarlyReturnShown=false;
+ adsgramTaskPageWasHidden=false;
+ if(adsgramTaskGateTimer)clearInterval(adsgramTaskGateTimer);
+ adsgramTaskGateTimer=setInterval(updateAdsgramTaskClaimGate,250);
 }
 function handleAdsgramTaskReturn(){
  if(!adsgramTaskOpenedAt)return;
- if(!adsgramTaskClaimAllowed()){
-  showAdsgramTaskEarlyPopup();
-  updateAdsgramTaskClaimGate();
- }else{
-  updateAdsgramTaskClaimGate();
-  const note=document.getElementById('adsgramTaskNote');
-  if(note)note.textContent='10 seconds completed. You can now claim your task reward.';
- }
+ updateAdsgramTaskClaimGate();
+ if(!adsgramTaskClaimAllowed())showAdsgramTaskEarlyPopup();
 }
 document.addEventListener('visibilitychange',()=>{
  if(document.visibilityState==='hidden'){
@@ -222,27 +211,31 @@ async function loadAdsgramTask(forceRetry=false){
   if(adsgramTaskCount>=20){mount.innerHTML='<div class="empty">You have completed all 20 Adsgram tasks today. Come back tomorrow.</div>';note.textContent='Daily task limit reached.';return;}
   if(adsgramTaskCooldownUntil>Date.now()){renderAdsgramTaskCooldown();return;}
   if(!tg?.initData)throw new Error('Open this app from Telegram first.');
-  if(!customElements.get('adsgram-task'))await waitForAdsgramTaskElement();
+  if(!customElements.get('adsgram-task')){
+   await waitForAdsgramTaskElement();
+  }
   if(!customElements.get('adsgram-task'))throw new Error('Adsgram Task SDK did not load. Check your connection and retry.');
   const session=await api('/adsgram-tasks/start',{method:'POST',body:'{}'});
   adsgramTaskSessionId=session.session_id;adsgramTaskRewardHandled=false;
-  adsgramTaskOpenedAt=0;adsgramTaskEarlyReturnShown=false;adsgramTaskPageWasHidden=false;
   const task=document.createElement('adsgram-task');
   task.id='adsgramNativeTask';task.className='adsgram-native-task';task.setAttribute('data-block-id',ADSGRAM_TASK_BLOCK_ID);task.setAttribute('data-debug','false');
-  task.innerHTML='<span slot="reward" class="adsgram-native-reward">Complete task Â· Earn 10 DOGS</span><button slot="button" class="adsgram-native-button" type="button">OPEN TASK</button><button slot="claim" class="adsgram-native-claim" type="button" style="display:none!important;visibility:hidden" aria-hidden="true">CLAIM</button><span slot="done" class="adsgram-native-done">COMPLETED</span>';
-  task.addEventListener('click',event=>{
-   const target=event.target;
-   if(target&&target.closest&&target.closest('[slot="button"]'))markAdsgramTaskOpened();
-   if(target&&target.closest&&target.closest('[slot="claim"]')&&!adsgramTaskClaimAllowed()){
-    event.preventDefault();event.stopImmediatePropagation();showAdsgramTaskEarlyPopup();return;
-   }
-  },true);
+  task.innerHTML='<span slot="reward" class="adsgram-native-reward">Complete task Â· Earn 10 DOGS</span><button slot="button" class="adsgram-native-button" type="button">OPEN TASK</button><button slot="claim" class="adsgram-native-claim" type="button">CLAIM</button><span slot="done" class="adsgram-native-done">COMPLETED</span>';
+  adsgramTaskOpenedAt=0;adsgramTaskEarlyReturnShown=false;adsgramTaskPageWasHidden=false;
+  const openTaskButton=task.querySelector('[slot="button"]');
+  const claimTaskButton=task.querySelector('[slot="claim"]');
+  if(claimTaskButton){
+   claimTaskButton.style.setProperty('visibility','hidden','important');
+   claimTaskButton.style.setProperty('opacity','0','important');
+   claimTaskButton.style.setProperty('pointer-events','none','important');
+   claimTaskButton.setAttribute('aria-hidden','true');
+  }
+  if(openTaskButton)openTaskButton.addEventListener('click',markAdsgramTaskOpened);
   task.addEventListener('reward',()=>handleAdsgramTaskReward());
   task.addEventListener('onError',event=>{note.textContent='Adsgram could not load this task. Please retry.';mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">RETRY TASK</button>';console.warn('Adsgram Task error:',event.detail);});
   task.addEventListener('onBannerNotFound',()=>{note.textContent='No Adsgram task is available right now. Please try again later.';mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">RETRY TASK</button>';});
   task.addEventListener('onTooLongSession',()=>{note.textContent='Adsgram session expired. Reload the task to continue.';mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">RELOAD TASK</button>';});
   mount.replaceChildren(task);
-  note.textContent='Tap OPEN TASK, then stay on the task page for at least 10 seconds.';
+  note.textContent='Tap OPEN TASK, then stay on its page for at least 10 seconds.';
   startAdsgramTaskCountdown();
  }catch(e){mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">RETRY TASK</button>';note.textContent=e.message;document.getElementById('taskCooldownText').textContent='Unavailable';}
  finally{adsgramTaskLoading=false;renderAdsgramTaskStatus();}
