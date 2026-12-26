@@ -153,11 +153,11 @@ async function watchAdsgram(){
  }catch(e){toast(e.message);await refreshAdsgramStatus()}
  finally{btn.textContent='WATCH ADSGRAM';}
 }
-let adsgramTaskCount=0,adsgramTaskCooldownUntil=0,adsgramTaskLoading=false,adsgramTaskTimer=null,adsgramTaskSessionId=null,adsgramTaskRewardHandled=false,adsgramTaskReloadQueued=false,adsgramTaskRetryBlocked=false;
+let adsgramTaskCount=0,adsgramTaskCooldownUntil=0,adsgramTaskLoading=false,adsgramTaskTimer=null,adsgramTaskSessionId=null,adsgramTaskRewardHandled=false,adsgramTaskReloadQueued=false,adsgramTaskRetryBlocked=false,adsgramTaskRetryAttempts=0,adsgramTaskRetryTimer=null;
 async function loadAdsgramTask(forceRetry=false){
  const mount=document.getElementById('adsgramTaskMount'),note=document.getElementById('adsgramTaskNote');
  if(!mount||adsgramTaskLoading)return;
- if(adsgramTaskRetryBlocked&&!forceRetry)return;
+ if(adsgramTaskRetryTimer){clearTimeout(adsgramTaskRetryTimer);adsgramTaskRetryTimer=null;}
  if(forceRetry)adsgramTaskRetryBlocked=false;
  adsgramTaskLoading=true;mount.innerHTML='<div class="empty">Loading Adsgram task...</div>';note.textContent='Preparing your next Adsgram task...';
  try{
@@ -170,20 +170,29 @@ async function loadAdsgramTask(forceRetry=false){
   if(!tg?.initData)throw new Error('Open this app from Telegram first.');
   if(!customElements.get('adsgram-task'))await waitForAdsgramTaskElement();
   if(!customElements.get('adsgram-task'))throw new Error('Adsgram Task SDK did not register. Check that sad.min.js is reachable and retry.');
-  const session=await api('/adsgram-tasks/start',{method:'POST',body:'{}'});
-  adsgramTaskSessionId=session.session_id;adsgramTaskRewardHandled=false;
+  if(!adsgramTaskSessionId){const session=await api('/adsgram-tasks/start',{method:'POST',body:'{}'});adsgramTaskSessionId=session.session_id;}
+  adsgramTaskRewardHandled=false;
   const task=document.createElement('adsgram-task');
   task.id='adsgramNativeTask';task.className='adsgram-native-task';task.setAttribute('data-block-id',ADSGRAM_TASK_BLOCK_ID);task.setAttribute('data-debug','false');
   task.innerHTML='<span slot="reward" class="adsgram-native-reward">Complete task Â· Earn 10 DOGS</span><button slot="button" class="adsgram-native-button" type="button">OPEN TASK</button><button slot="claim" class="adsgram-native-claim" type="button">CLAIM</button><span slot="done" class="adsgram-native-done">COMPLETED</span>';
   task.addEventListener('reward',()=>handleAdsgramTaskReward());
-  task.addEventListener('onError',event=>{adsgramTaskRetryBlocked=true;note.textContent='Adsgram task error: '+String(event.detail||'unknown error')+'. Check the Adsgram app URL/block settings, then tap retry.';console.error('Adsgram Task error:',event.detail);mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">RETRY TASK</button>';});
-  task.addEventListener('onBannerNotFound',event=>{adsgramTaskRetryBlocked=true;note.textContent='No Adsgram task is available right now. '+String(event.detail||'Please try again later.');mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">RETRY TASK</button>';});
-  task.addEventListener('onTooLongSession',event=>{adsgramTaskRetryBlocked=true;note.textContent='Adsgram session expired. '+String(event.detail||'Tap reload to try again.');mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">RELOAD TASK</button>';});
+  task.addEventListener('onError',event=>{note.textContent='Adsgram task could not load. Reconnecting automatically...';console.error('Adsgram Task error:',event.detail);scheduleAdsgramTaskRetry();});
+  task.addEventListener('onBannerNotFound',event=>{note.textContent='No Adsgram task is available right now. Checking again automatically...';console.warn('Adsgram task not found:',event.detail);scheduleAdsgramTaskRetry();});
+  task.addEventListener('onTooLongSession',event=>{note.textContent='Adsgram session expired. Loading a fresh task automatically...';console.warn('Adsgram task session expired:',event.detail);scheduleAdsgramTaskRetry();});
   mount.replaceChildren(task);
   note.textContent='Complete the task shown above. Stay on its page for at least 10 seconds.';
   startAdsgramTaskCountdown();
- }catch(e){adsgramTaskRetryBlocked=true;mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">RETRY TASK</button>';note.textContent=e.message;document.getElementById('taskCooldownText').textContent='Unavailable';console.error('Adsgram task load failed:',e);}
+ }catch(e){note.textContent='Adsgram task is temporarily unavailable. Reconnecting automatically...';document.getElementById('taskCooldownText').textContent='Loading';console.error('Adsgram task load failed:',e);scheduleAdsgramTaskRetry();}
  finally{adsgramTaskLoading=false;renderAdsgramTaskStatus();}
+}
+function scheduleAdsgramTaskRetry(){
+ if(adsgramTaskRetryTimer||adsgramTaskCount>=20)return;
+ adsgramTaskRetryBlocked=false;
+ const delay=Math.min(30000,2000*Math.pow(2,Math.min(adsgramTaskRetryAttempts,4)));
+ adsgramTaskRetryAttempts++;
+ const mount=document.getElementById('adsgramTaskMount');
+ if(mount)mount.innerHTML='<div class="empty">Adsgram task is reconnecting automatically...</div>';
+ adsgramTaskRetryTimer=setTimeout(()=>{adsgramTaskRetryTimer=null;loadAdsgramTask(true);},delay);
 }
 function waitForAdsgramTaskElement(timeoutMs=12000){return new Promise(resolve=>{const started=Date.now();const timer=setInterval(()=>{if(customElements.get('adsgram-task')||Date.now()-started>=timeoutMs){clearInterval(timer);resolve();}},150);});}
 function renderAdsgramTaskStatus(){document.getElementById('taskDailyCount').textContent='Today: '+adsgramTaskCount+' / 20';if(adsgramTaskCount>=20)document.getElementById('taskCooldownText').textContent='Limit reached';else if(adsgramTaskCooldownUntil>Date.now())document.getElementById('taskCooldownText').textContent=Math.ceil((adsgramTaskCooldownUntil-Date.now())/1000)+'s';else document.getElementById('taskCooldownText').textContent='Ready';}
@@ -205,6 +214,7 @@ async function handleAdsgramTaskReward(){
   adsgramTaskCount=Number(claim.daily_count||adsgramTaskCount+1);
   adsgramTaskCooldownUntil=claim.cooldown_until?new Date(claim.cooldown_until).getTime():Date.now()+60000;
   adsgramTaskSessionId=null;
+  adsgramTaskRetryAttempts=0;
   await refresh();
   if(mount)mount.innerHTML='<div class="empty">Task completed successfully. +10 DOGS added to your balance.</div>';
   note.textContent='Your next Adsgram task will load automatically after the 1-minute cooldown.';
@@ -212,7 +222,7 @@ async function handleAdsgramTaskReward(){
   renderAdsgramTaskCooldown();
  }catch(e){
   note.textContent=e.message;
-  if(mount)mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">LOAD NEXT TASK</button>';
+  if(mount)mount.innerHTML='<div class="empty">Claim could not be verified. Please reopen the app to check your task status.</div>'; 
   adsgramTaskSessionId=null;
   toast(e.message);
  }
