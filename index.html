@@ -173,7 +173,7 @@ async function loadAdsgramTask(forceRetry=false){
   if(!adsgramTaskSessionId){const session=await api('/adsgram-tasks/start',{method:'POST',body:'{}'});adsgramTaskSessionId=session.session_id;}
   adsgramTaskRewardHandled=false;
   const task=document.createElement('adsgram-task');
-  task.id='adsgramNativeTask-'+Date.now()+'-'+Math.random().toString(36).slice(2);task.className='adsgram-native-task';task.setAttribute('data-block-id',ADSGRAM_TASK_BLOCK_ID);task.setAttribute('data-debug','false');
+  task.id='adsgramNativeTask';task.className='adsgram-native-task';task.setAttribute('data-block-id',ADSGRAM_TASK_BLOCK_ID);task.setAttribute('data-debug','false');
   task.innerHTML='<span slot="reward" class="adsgram-native-reward">Complete task Ã‚Â· Earn 10 DOGS</span><button slot="button" class="adsgram-native-button" type="button">OPEN TASK</button><button slot="claim" class="adsgram-native-claim" type="button">CLAIM</button><span slot="done" class="adsgram-native-done">COMPLETED</span>';
   task.addEventListener('reward',()=>handleAdsgramTaskReward());
   task.addEventListener('onError',event=>{note.textContent='Adsgram task could not load. Reconnecting automatically...';console.error('Adsgram Task error:',event.detail);scheduleAdsgramTaskRetry();});
@@ -205,17 +205,17 @@ function updateAdsgramTaskButton(){
  if(adsgramTaskCount>=20)return;
  if(adsgramTaskCooldownUntil>Date.now())return;
  if(adsgramTaskRetryBlocked)return;
- if(!adsgramTaskLoading&&!document.querySelector('#adsgramTaskMount adsgram-task')&&!adsgramTaskReloadQueued){adsgramTaskReloadQueued=true;setTimeout(()=>{adsgramTaskReloadQueued=false;loadAdsgramTask();},250);}
+ if(!adsgramTaskLoading&&!document.getElementById('adsgramNativeTask')&&!adsgramTaskReloadQueued){adsgramTaskReloadQueued=true;setTimeout(()=>{adsgramTaskReloadQueued=false;loadAdsgramTask();},250);}
 }
 function startAdsgramTaskCountdown(){if(!adsgramTaskTimer)adsgramTaskTimer=setInterval(updateAdsgramTaskButton,1000);}
 document.addEventListener('visibilitychange',()=>{
  if(!document.hidden){
   if(adsgramTaskCooldownUntil>Date.now())renderAdsgramTaskStatus();
-  else if(!adsgramTaskLoading&&!document.querySelector('#adsgramTaskMount adsgram-task'))loadAdsgramTask();
+  else if(!adsgramTaskLoading&&!document.getElementById('adsgramNativeTask'))loadAdsgramTask();
  }
 });
 window.addEventListener('focus',()=>{
- if(adsgramTaskCooldownUntil<=Date.now()&&!adsgramTaskLoading&&!document.querySelector('#adsgramTaskMount adsgram-task'))loadAdsgramTask();
+ if(adsgramTaskCooldownUntil<=Date.now()&&!adsgramTaskLoading&&!document.getElementById('adsgramNativeTask'))loadAdsgramTask();
 });
 async function handleAdsgramTaskReward(){
  if(adsgramTaskRewardHandled||!adsgramTaskSessionId)return;
