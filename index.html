@@ -154,6 +154,62 @@ async function watchAdsgram(){
  finally{btn.textContent='WATCH ADSGRAM';}
 }
 let adsgramTaskCount=0,adsgramTaskCooldownUntil=0,adsgramTaskLoading=false,adsgramTaskTimer=null,adsgramTaskSessionId=null,adsgramTaskRewardHandled=false,adsgramTaskReloadQueued=false;
+let adsgramTaskOpenedAt=0,adsgramTaskEarlyReturnShown=false,adsgramTaskPageWasHidden=false,adsgramTaskGateTimer=null;
+const ADSGRAM_TASK_MIN_MS=10000;
+function adsgramTaskElapsed(){return adsgramTaskOpenedAt?Date.now()-adsgramTaskOpenedAt:0;}
+function adsgramTaskClaimAllowed(){return adsgramTaskOpenedAt>0&&adsgramTaskElapsed()>=ADSGRAM_TASK_MIN_MS;}
+function showAdsgramTaskEarlyPopup(){
+ if(adsgramTaskEarlyReturnShown)return;
+ adsgramTaskEarlyReturnShown=true;
+ modal('STAY ON TASK PAGE','Please stay on the Adsgram task page for at least 10 seconds. Return after 10 seconds to claim your reward.');
+}
+function updateAdsgramTaskClaimGate(){
+ const task=document.getElementById('adsgramNativeTask');
+ if(!task)return;
+ const claim=task.querySelector('[slot="claim"]');
+ if(claim){
+  const allowed=adsgramTaskClaimAllowed();
+  claim.style.setProperty('display',allowed?'inline-block':'none','important');
+  claim.style.setProperty('visibility',allowed?'visible':'hidden','important');
+  claim.setAttribute('aria-hidden',allowed?'false':'true');
+ }
+ if(adsgramTaskOpenedAt&&!adsgramTaskClaimAllowed()){
+  const left=Math.max(0,Math.ceil((ADSGRAM_TASK_MIN_MS-adsgramTaskElapsed())/1000));
+  const note=document.getElementById('adsgramTaskNote');
+  if(note)note.textContent='Stay on the task page for at least 10 seconds. '+left+'s remaining.';
+ }
+}
+function markAdsgramTaskOpened(){
+ if(!adsgramTaskOpenedAt){
+  adsgramTaskOpenedAt=Date.now();
+  adsgramTaskEarlyReturnShown=false;
+  adsgramTaskPageWasHidden=false;
+  if(adsgramTaskGateTimer)clearInterval(adsgramTaskGateTimer);
+  adsgramTaskGateTimer=setInterval(updateAdsgramTaskClaimGate,200);
+ }
+}
+function handleAdsgramTaskReturn(){
+ if(!adsgramTaskOpenedAt)return;
+ if(!adsgramTaskClaimAllowed()){
+  showAdsgramTaskEarlyPopup();
+  updateAdsgramTaskClaimGate();
+ }else{
+  updateAdsgramTaskClaimGate();
+  const note=document.getElementById('adsgramTaskNote');
+  if(note)note.textContent='10 seconds completed. You can now claim your task reward.';
+ }
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState==='hidden'){
+  if(adsgramTaskOpenedAt)adsgramTaskPageWasHidden=true;
+ }else if(adsgramTaskPageWasHidden){
+  adsgramTaskPageWasHidden=false;
+  handleAdsgramTaskReturn();
+ }
+});
+window.addEventListener('focus',()=>{
+ if(adsgramTaskPageWasHidden){adsgramTaskPageWasHidden=false;handleAdsgramTaskReturn();}
+});
 async function loadAdsgramTask(forceRetry=false){
  const mount=document.getElementById('adsgramTaskMount'),note=document.getElementById('adsgramTaskNote');
  if(!mount||adsgramTaskLoading)return;
@@ -166,21 +222,27 @@ async function loadAdsgramTask(forceRetry=false){
   if(adsgramTaskCount>=20){mount.innerHTML='<div class="empty">You have completed all 20 Adsgram tasks today. Come back tomorrow.</div>';note.textContent='Daily task limit reached.';return;}
   if(adsgramTaskCooldownUntil>Date.now()){renderAdsgramTaskCooldown();return;}
   if(!tg?.initData)throw new Error('Open this app from Telegram first.');
-  if(!customElements.get('adsgram-task')){
-   await waitForAdsgramTaskElement();
-  }
+  if(!customElements.get('adsgram-task'))await waitForAdsgramTaskElement();
   if(!customElements.get('adsgram-task'))throw new Error('Adsgram Task SDK did not load. Check your connection and retry.');
   const session=await api('/adsgram-tasks/start',{method:'POST',body:'{}'});
   adsgramTaskSessionId=session.session_id;adsgramTaskRewardHandled=false;
+  adsgramTaskOpenedAt=0;adsgramTaskEarlyReturnShown=false;adsgramTaskPageWasHidden=false;
   const task=document.createElement('adsgram-task');
   task.id='adsgramNativeTask';task.className='adsgram-native-task';task.setAttribute('data-block-id',ADSGRAM_TASK_BLOCK_ID);task.setAttribute('data-debug','false');
-  task.innerHTML='<span slot="reward" class="adsgram-native-reward">Complete task Â· Earn 10 DOGS</span><button slot="button" class="adsgram-native-button" type="button">OPEN TASK</button><button slot="claim" class="adsgram-native-claim" type="button">CLAIM</button><span slot="done" class="adsgram-native-done">COMPLETED</span>';
+  task.innerHTML='<span slot="reward" class="adsgram-native-reward">Complete task Â· Earn 10 DOGS</span><button slot="button" class="adsgram-native-button" type="button">OPEN TASK</button><button slot="claim" class="adsgram-native-claim" type="button" style="display:none!important;visibility:hidden" aria-hidden="true">CLAIM</button><span slot="done" class="adsgram-native-done">COMPLETED</span>';
+  task.addEventListener('click',event=>{
+   const target=event.target;
+   if(target&&target.closest&&target.closest('[slot="button"]'))markAdsgramTaskOpened();
+   if(target&&target.closest&&target.closest('[slot="claim"]')&&!adsgramTaskClaimAllowed()){
+    event.preventDefault();event.stopImmediatePropagation();showAdsgramTaskEarlyPopup();return;
+   }
+  },true);
   task.addEventListener('reward',()=>handleAdsgramTaskReward());
   task.addEventListener('onError',event=>{note.textContent='Adsgram could not load this task. Please retry.';mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">RETRY TASK</button>';console.warn('Adsgram Task error:',event.detail);});
   task.addEventListener('onBannerNotFound',()=>{note.textContent='No Adsgram task is available right now. Please try again later.';mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">RETRY TASK</button>';});
   task.addEventListener('onTooLongSession',()=>{note.textContent='Adsgram session expired. Reload the task to continue.';mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">RELOAD TASK</button>';});
   mount.replaceChildren(task);
-  note.textContent='Complete the task shown above. Stay on its page for at least 10 seconds.';
+  note.textContent='Tap OPEN TASK, then stay on the task page for at least 10 seconds.';
   startAdsgramTaskCountdown();
  }catch(e){mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">RETRY TASK</button>';note.textContent=e.message;document.getElementById('taskCooldownText').textContent='Unavailable';}
  finally{adsgramTaskLoading=false;renderAdsgramTaskStatus();}
@@ -190,6 +252,7 @@ function renderAdsgramTaskStatus(){document.getElementById('taskDailyCount').tex
 function renderAdsgramTaskCooldown(){const mount=document.getElementById('adsgramTaskMount'),note=document.getElementById('adsgramTaskNote');mount.innerHTML='<button class="primary" type="button" disabled>PLEASE WAIT</button>';note.textContent='Your next Adsgram task will load automatically when the 1-minute cooldown ends.';renderAdsgramTaskStatus();startAdsgramTaskCountdown();}
 function updateAdsgramTaskButton(){
  renderAdsgramTaskStatus();
+ if(adsgramTaskOpenedAt)updateAdsgramTaskClaimGate();
  if(adsgramTaskCount>=20)return;
  if(adsgramTaskCooldownUntil>Date.now())return;
  if(!adsgramTaskLoading&&!document.getElementById('adsgramNativeTask')&&!adsgramTaskReloadQueued){adsgramTaskReloadQueued=true;setTimeout(()=>{adsgramTaskReloadQueued=false;loadAdsgramTask();},250);}
@@ -197,13 +260,19 @@ function updateAdsgramTaskButton(){
 function startAdsgramTaskCountdown(){if(adsgramTaskTimer)return;adsgramTaskTimer=setInterval(updateAdsgramTaskButton,1000);}
 async function handleAdsgramTaskReward(){
  if(adsgramTaskRewardHandled||!adsgramTaskSessionId)return;
+ if(!adsgramTaskClaimAllowed()){
+  showAdsgramTaskEarlyPopup();
+  updateAdsgramTaskClaimGate();
+  return;
+ }
  adsgramTaskRewardHandled=true;
  const note=document.getElementById('adsgramTaskNote'),mount=document.getElementById('adsgramTaskMount');note.textContent='Task completed. Verifying your reward...';
  try{
   const claim=await api('/adsgram-tasks/claim',{method:'POST',body:JSON.stringify({session_id:adsgramTaskSessionId,done:true})});
   adsgramTaskCount=Number(claim.daily_count||adsgramTaskCount+1);
   adsgramTaskCooldownUntil=claim.cooldown_until?new Date(claim.cooldown_until).getTime():Date.now()+60000;
-  adsgramTaskSessionId=null;
+  adsgramTaskSessionId=null;adsgramTaskOpenedAt=0;
+  if(adsgramTaskGateTimer){clearInterval(adsgramTaskGateTimer);adsgramTaskGateTimer=null;}
   await refresh();
   if(mount)mount.innerHTML='<div class="empty">Task completed successfully. +10 DOGS added to your balance.</div>';
   note.textContent='Your next Adsgram task will load automatically after the 1-minute cooldown.';
@@ -212,7 +281,8 @@ async function handleAdsgramTaskReward(){
  }catch(e){
   note.textContent=e.message;
   if(mount)mount.innerHTML='<button class="primary" type="button" onclick="loadAdsgramTask(true)">LOAD NEXT TASK</button>';
-  adsgramTaskSessionId=null;
+  adsgramTaskSessionId=null;adsgramTaskOpenedAt=0;
+  if(adsgramTaskGateTimer){clearInterval(adsgramTaskGateTimer);adsgramTaskGateTimer=null;}
   toast(e.message);
  }
 }
