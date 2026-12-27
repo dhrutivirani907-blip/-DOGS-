@@ -95,12 +95,14 @@ CREATE TABLE IF NOT EXISTS mining_progress(
  mining_balance NUMERIC(20,6) NOT NULL DEFAULT 0, mining_ads_watched BIGINT NOT NULL DEFAULT 0
 );
 ALTER TABLE mining_progress ADD COLUMN IF NOT EXISTS mining_ads_watched BIGINT NOT NULL DEFAULT 0;
-ALTER TABLE mining_miners ADD COLUMN IF NOT EXISTS accrued_until TIMESTAMPTZ;
+-- Create the miners table before applying any migrations to it. This avoids
+-- PostgreSQL 42P01 on a fresh database while remaining safe on existing DBs.
 CREATE TABLE IF NOT EXISTS mining_miners(
  id BIGSERIAL PRIMARY KEY, telegram_id BIGINT NOT NULL REFERENCES users(telegram_id),
  rate NUMERIC(10,4) NOT NULL DEFAULT 0.3, started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
- expires_at TIMESTAMPTZ NOT NULL
+ expires_at TIMESTAMPTZ NOT NULL, accrued_until TIMESTAMPTZ
 );
+ALTER TABLE mining_miners ADD COLUMN IF NOT EXISTS accrued_until TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_mining_miners_user ON mining_miners(telegram_id,expires_at);
 
 -- Idempotent additive migration: existing rows and legacy session tables are retained.
