@@ -222,7 +222,7 @@ app.post('/api/weekly-contest/claim',requireUser,async(req,res)=>{
   const uid=String(req.tg.id);
   const sess=await c.query('SELECT id,week_start,started_at,claimed FROM weekly_contest_sessions WHERE id=$1 AND telegram_id=$2 FOR UPDATE',[req.body.session_id,uid]);
   if(!sess.rowCount||sess.rows[0].claimed)throw new Error('Ad session not found or already claimed.');
-  if((Date.now()-new Date(sess.rows[0].started_at).getTime())/1000<15)throw new Error('Watch the ad for at least 15 seconds. No point was added.');
+  if((Date.now()-new Date(sess.rows[0].started_at).getTime())/1000<12)throw new Error('Watch the Monetag video ad for at least 12 seconds. No point was added.');
   const user=await c.query('SELECT is_banned FROM users WHERE telegram_id=$1 FOR UPDATE',[uid]);
   if(!user.rowCount||user.rows[0].is_banned)throw new Error('Account unavailable.');
   await c.query(`INSERT INTO weekly_contest_entries(week_start,telegram_id,points,ads_count,updated_at) VALUES($1,$2,1,1,NOW()) ON CONFLICT(week_start,telegram_id) DO UPDATE SET points=weekly_contest_entries.points+1,ads_count=weekly_contest_entries.ads_count+1,updated_at=NOW()`,[sess.rows[0].week_start,uid]);
