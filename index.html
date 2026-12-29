@@ -115,10 +115,10 @@ async function watchAd(){
   openedAt=Date.now();btn.textContent='WATCHING VIDEO AD...';
   note.textContent='Watch the Monetag video ad for at least 12 seconds.';
   const result=await window.show_12554185();
+  const adDurationMs=Date.now()-openedAt;
   if(result===false)throw new Error('Monetag video ad was not completed.');
-  const remaining=12000-(Date.now()-openedAt);if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));
-  if((Date.now()-openedAt)<12000)throw new Error('Watch ads for at least 12 seconds. No reward was added.');
-  await api('/ads/claim',{method:'POST',body:JSON.stringify({session_id:session.session_id})});
+  if(adDurationMs<12000)throw new Error('Ad closed before 12 seconds. No reward was added.');
+  await api('/ads/claim',{method:'POST',body:JSON.stringify({session_id:session.session_id,ad_duration_ms:adDurationMs})});
   adCooldownUntil=Date.now()+10000;await refresh();
   modal('+7 DOGS ADDED','Your eligible Monetag video ad reward has been added. Next ad is available after the 10-second cooldown.');
   note.textContent='Next ad available in 10 seconds.';
@@ -160,7 +160,7 @@ const MINING_ADSGRAM_BLOCK_ID="int-68419";let miningState={progress:0,balance:0,
 let milestoneState={progress:0,total_ads:0,cooldown_until:null},milestoneBusy=false;
 async function loadMilestone(){try{milestoneState=await api('/milestone/status');renderMilestone()}catch(e){document.getElementById('milestoneAdNote').textContent=e.message}}
 function renderMilestone(){const s=milestoneState;document.getElementById('milestoneTotalAds').textContent=fmt(s.total_ads||0);document.getElementById('milestoneProgress').textContent=Number(s.progress||0);document.getElementById('milestoneProgressFill').style.width=Math.min(100,Number(s.progress||0))+'%';document.getElementById('milestoneClaimBtn').disabled=Number(s.progress||0)<100;document.getElementById('milestoneClaimNote').textContent=Number(s.progress||0)>=100?'Milestone completed! Claim your 500 DOGS reward.':'Complete '+(100-Number(s.progress||0))+' more ads to unlock your 500 DOGS reward.';const left=s.cooldown_until?Math.max(0,Math.ceil((new Date(s.cooldown_until)-Date.now())/1000)):0;const b=document.getElementById('milestoneAdBtn');b.disabled=left>0||milestoneBusy;b.textContent=left>0?'WAIT '+left+'s':'WATCH ADS';document.getElementById('milestoneAdNote').textContent=left>0?'Next milestone ad available in '+left+' seconds.':'Open the Monetag link and return after at least 12 seconds. 10-second cooldown after each ad.'}
-async function watchMilestoneAd(){if(milestoneBusy)return;milestoneBusy=true;const b=document.getElementById('milestoneAdBtn');b.disabled=true;b.textContent='LOADING MONETAG...';let openedAt=0;try{if(!tg?.initData)throw new Error('Open this app from Telegram first.');const session=await api('/milestone/start',{method:'POST',body:'{}'});if(!await waitForMonetag())throw new Error('Monetag video ads are still loading. Please try again.');openedAt=Date.now();b.textContent='WATCHING VIDEO AD...';document.getElementById('milestoneAdNote').textContent='Watch the Monetag video ad for at least 12 seconds.';const result=await window.show_12554185();if(result===false)throw new Error('Monetag video ad was not completed.');const remaining=12000-(Date.now()-openedAt);if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));if(Date.now()-openedAt<12000)throw new Error('Watch ads minimum 12 second. No milestone count added.');milestoneState=await api('/milestone/claim-ad',{method:'POST',body:JSON.stringify({session_id:session.session_id,done:true})});renderMilestone();toast('Milestone video ad completed: '+milestoneState.progress+'/100');}catch(e){toast(e.message);await loadMilestone()}finally{milestoneBusy=false;renderMilestone()}}
+async function watchMilestoneAd(){if(milestoneBusy)return;milestoneBusy=true;const b=document.getElementById('milestoneAdBtn');b.disabled=true;b.textContent='LOADING MONETAG...';let openedAt=0;try{if(!tg?.initData)throw new Error('Open this app from Telegram first.');const session=await api('/milestone/start',{method:'POST',body:'{}'});if(!await waitForMonetag())throw new Error('Monetag video ads are still loading. Please try again.');openedAt=Date.now();b.textContent='WATCHING VIDEO AD...';document.getElementById('milestoneAdNote').textContent='Watch the Monetag video ad for at least 12 seconds.';const result=await window.show_12554185();const adDurationMs=Date.now()-openedAt;if(result===false)throw new Error('Monetag video ad was not completed.');if(adDurationMs<12000)throw new Error('Ad closed before 12 seconds. No milestone count added.');milestoneState=await api('/milestone/claim-ad',{method:'POST',body:JSON.stringify({session_id:session.session_id,done:true,ad_duration_ms:adDurationMs})});renderMilestone();toast('Milestone video ad completed: '+milestoneState.progress+'/100');}catch(e){toast(e.message);await loadMilestone()}finally{milestoneBusy=false;renderMilestone()}}
 async function claimMilestone(){const b=document.getElementById('milestoneClaimBtn');b.disabled=true;try{const d=await api('/milestone/claim',{method:'POST',body:'{}'});await refresh();await loadMilestone();modal('MILESTONE REWARD CLAIMED','500 DOGS added to your total DOGS balance. Start another 100-ad milestone anytime.')}catch(e){toast(e.message);await loadMilestone()}finally{renderMilestone()}}
 setInterval(()=>{if(document.getElementById('milestone')?.classList.contains('active')&&!milestoneBusy)renderMilestone()},1000);
 async function loadTasks(){
@@ -247,10 +247,10 @@ async function watchWeeklyAd(){
   if(!await waitForMonetag())throw new Error('Monetag video ads are still loading. Please try again.');
   openedAt=Date.now();btn.textContent='WATCHING VIDEO AD...';note.textContent='Watch the Monetag video ad for at least 12 seconds to earn 1 point.';
   const result=await window.show_12554185();
+  const adDurationMs=Date.now()-openedAt;
   if(result===false)throw new Error('Monetag video ad was not completed.');
-  const remaining=12000-(Date.now()-openedAt);if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));
-  if(Date.now()-openedAt<12000)throw new Error('Watch the ad for at least 12 seconds. No point was added.');
-  const d=await api('/weekly-contest/claim',{method:'POST',body:JSON.stringify({session_id:session.session_id})});
+  if(adDurationMs<12000)throw new Error('Ad closed before 12 seconds. No point was added.');
+  const d=await api('/weekly-contest/claim',{method:'POST',body:JSON.stringify({session_id:session.session_id,ad_duration_ms:adDurationMs})});
   weeklyPoints=Number(d.points||weeklyPoints+1);weeklyAdsCount=Number(d.ads_count||weeklyAdsCount+1);renderWeeklyStatus();
   modal('+1 POINT ADDED','Your weekly contest point has been added to your total points.');
   note.textContent='Each eligible Monetag video ad adds 1 point after 12 seconds.';
