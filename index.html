@@ -255,9 +255,12 @@ async function mountNextSuperTask(){
   status.innerHTML='<span class="super-spinner"></span> Preparing AdsGram task...';
   mount.innerHTML='';
   try{
-   await prewarmAdsgramTaskSdk();
-   if(generation!==superTaskGeneration)return;
-   const session=await api('/super-tasks/session',{method:'POST',body:'{}'});
+   // Load the AdsGram SDK and create the server reward session in parallel.
+   // The previous sequential flow made the task widget wait for both operations.
+   const [session]=await Promise.all([
+    api('/super-tasks/session',{method:'POST',body:'{}'}),
+    prewarmAdsgramTaskSdk()
+   ]);
    if(generation!==superTaskGeneration)return;
    superTaskSession=session.session_id;
    const task=document.createElement('adsgram-task');
@@ -280,8 +283,8 @@ async function mountNextSuperTask(){
    });
    mount.appendChild(task);
    mount.style.pointerEvents='';
-   status.textContent='AdsGram task ready';
-   note.textContent='Open and complete the official task to receive +20 DOGS.';
+   status.textContent='AdsGram widget connected. Checking live task inventory...';
+   note.textContent='If no task card appears, check that task-69294 is the active Task block ID in your AdsGram publisher dashboard.';
   }catch(e){
    console.error('[AdsGram Task] load failed:',e);
    if(generation===superTaskGeneration){status.textContent='Could not connect to AdsGram. Retrying...';note.textContent='The app is reconnecting automatically.';scheduleSuperTaskRetry(1500);}
