@@ -4,7 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#f4f4f2"><title>$DOGS$ Rewards</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script id="adsgram-sdk" src="https://sad.adsgram.ai/js/sad.min.js" onload="this.dataset.loaded='1'" onerror="this.dataset.loadError='1'"></script>
+<link rel="preconnect" href="https://sad.adsgram.ai" crossorigin>
+<script defer id="adsgram-sdk" src="https://sad.adsgram.ai/js/sad.min.js" onload="this.dataset.loaded='1'" onerror="this.dataset.loadError='1'"></script>
 
 <style>
 :root{--bg:#f4f4f2;--card:#fff;--ink:#101010;--muted:#777;--line:#e8e8e5;--soft:#f0f0ee;--dark:#090909;--shadow:0 12px 35px #0000000b}
@@ -174,56 +175,70 @@ let miningState={progress:0,balance:0,mining_rate:0,miners:[]},miningBusy=false;
 const SUPER_TASK_BLOCK_ID='task-69294';
 const ADSGRAM_TASK_SDK_URL='https://sad.adsgram.ai/js/sad.min.js';
 let superTaskCount=0,superTaskBusy=false,superTaskSession=null,superTaskGeneration=0,adsgramSdkPromise=null;
-function waitForAdsgramTaskDefinition(timeoutMs=12000){
- if(customElements.get('adsgram-task'))return Promise.resolve();
+function waitForAdsgramTaskDefinition(timeoutMs=8000){
+ if(window.customElements?.get('adsgram-task'))return Promise.resolve();
+ if(!window.customElements) return Promise.reject(new Error('Custom Elements are not supported in this browser.'));
  return Promise.race([
   customElements.whenDefined('adsgram-task'),
-  new Promise((_,reject)=>setTimeout(()=>reject(new Error('AdsGram Task component was not registered by the SDK. Check SDK network access and the platform URL configured for this block.')),timeoutMs))
+  new Promise((_,reject)=>setTimeout(()=>reject(new Error('AdsGram task component did not become ready. Check the AdsGram SDK and block configuration.')),timeoutMs))
  ]);
 }
 async function prewarmAdsgramTaskSdk(){
- if(customElements?.get('adsgram-task'))return true;
+ if(window.customElements?.get('adsgram-task'))return true;
  if(!window.customElements)throw new Error('Custom Elements are not supported in this browser.');
  if(!adsgramSdkPromise){
   adsgramSdkPromise=(async()=>{
    let script=document.getElementById('adsgram-sdk');
-   if(!customElements.get('adsgram-task')){
-    if(!script||script.dataset.loadError==='1'){
-     if(script)script.remove();
-     script=document.createElement('script');
-     script.id='adsgram-sdk';
-     script.src=ADSGRAM_TASK_SDK_URL;
-     script.onload=()=>{script.dataset.loaded='1'};
-     script.onerror=()=>{script.dataset.loadError='1'};
-     document.head.appendChild(script);
-    }
-    if(!customElements.get('adsgram-task')&&script.dataset.loaded!=='1'){
-     await Promise.race([
-      new Promise((resolve,reject)=>{
-       if(script.dataset.loadError==='1')reject(new Error('AdsGram SDK download failed.'));
-       else {script.addEventListener('load',()=>{script.dataset.loaded='1';resolve()}, {once:true});script.addEventListener('error',()=>reject(new Error('AdsGram SDK download failed.')), {once:true});}
-      }),
-      new Promise((_,reject)=>setTimeout(()=>reject(new Error('Timed out downloading AdsGram SDK.')),12000))
-     ]);
-    }
+   if(!script || script.dataset.loadError==='1'){
+    if(script)script.remove();
+    script=document.createElement('script');
+    script.id='adsgram-sdk';script.src=ADSGRAM_TASK_SDK_URL;script.async=true;
+    document.head.appendChild(script);
    }
-   await waitForAdsgramTaskDefinition();
+   if(script.dataset.loaded!=='1'){
+    await Promise.race([
+     new Promise((resolve,reject)=>{
+      if(script.dataset.loaded==='1')resolve();
+      else {script.addEventListener('load',()=>{script.dataset.loaded='1';resolve()},{once:true});script.addEventListener('error',()=>reject(new Error('AdsGram SDK download failed.')),{once:true});}
+     }),
+     new Promise((_,reject)=>setTimeout(()=>reject(new Error('AdsGram SDK download timed out.')),8000))
+    ]);
+   }
+   await waitForAdsgramTaskDefinition(8000);
    return true;
   })().catch(e=>{adsgramSdkPromise=null;throw e});
  }
  return adsgramSdkPromise;
 }
+let superTaskStatusPromise=null,superTaskMountPromise=null,superTaskRetryTimer=null;
+function scheduleSuperTaskRetry(delay=1200){
+ if(superTaskRetryTimer)clearTimeout(superTaskRetryTimer);
+ superTaskRetryTimer=setTimeout(()=>{
+  superTaskRetryTimer=null;
+  if(document.getElementById('milestone')?.classList.contains('active')&&!superTaskBusy)loadSuperTasks();
+ },delay);
+}
 async function loadSuperTasks(){
  const status=document.getElementById('superTaskStatus');
  if(!status)return;
- status.textContent='Loading your next task...';
- try{
-  const d=await api('/super-tasks/status');
-  superTaskCount=Number(d.completed_today||0);
-  renderSuperTaskCount();
-  if(superTaskCount>=20){status.textContent='Daily task limit reached. Come back tomorrow!';document.getElementById('superTaskMount').innerHTML='';document.getElementById('superTaskNote').textContent='You have completed all 20 tasks for today.';return;}
-  await mountNextSuperTask();
- }catch(e){status.textContent='AdsGram task service is temporarily unavailable.';document.getElementById('superTaskNote').textContent='We are retrying automatically. Please keep this page open.';setTimeout(()=>{if(!superTaskBusy)loadSuperTasks()},3000)}
+ if(superTaskStatusPromise)return superTaskStatusPromise;
+ superTaskStatusPromise=(async()=>{
+  status.innerHTML='<span class="super-spinner"></span> Loading your task...';
+  try{
+   // Warm the SDK while the account progress request is in flight.
+   const [d]=await Promise.all([api('/super-tasks/status'),prewarmAdsgramTaskSdk()]);
+   superTaskCount=Number(d.completed_today||0);
+   renderSuperTaskCount();
+   if(superTaskCount>=20){status.textContent='Daily task limit reached. Come back tomorrow!';document.getElementById('superTaskMount').innerHTML='';document.getElementById('superTaskNote').textContent='You have completed all 20 tasks for today.';return;}
+   await mountNextSuperTask();
+  }catch(e){
+   console.error('[AdsGram Task] initial load failed:',e);
+   status.textContent='AdsGram task is temporarily unavailable.';
+   document.getElementById('superTaskNote').textContent='Reconnecting automatically. Please keep this page open.';
+   scheduleSuperTaskRetry(1500);
+  }
+ })();
+ try{return await superTaskStatusPromise;}finally{superTaskStatusPromise=null;}
 }
 function renderSuperTaskCount(){
  const count=Math.min(20,superTaskCount);
@@ -233,30 +248,46 @@ function renderSuperTaskCount(){
 async function mountNextSuperTask(){
  const status=document.getElementById('superTaskStatus'),mount=document.getElementById('superTaskMount'),note=document.getElementById('superTaskNote');
  if(superTaskBusy)return;
+ if(superTaskMountPromise)return superTaskMountPromise;
  if(superTaskCount>=20){status.textContent='Daily task limit reached. Come back tomorrow!';mount.innerHTML='';note.textContent='You have completed all 20 tasks for today.';return;}
  const generation=++superTaskGeneration;
- status.textContent='Loading next AdsGram task...';mount.innerHTML='';
- try{
-  await prewarmAdsgramTaskSdk();
-  if(generation!==superTaskGeneration)return;
-  const session=await api('/super-tasks/session',{method:'POST',body:'{}'});
-  if(generation!==superTaskGeneration)return;
-  superTaskSession=session.session_id;
-  const task=document.createElement('adsgram-task');
-  task.className='adsgram-native-task';
-  task.setAttribute('data-block-id',SUPER_TASK_BLOCK_ID);
-  task.setAttribute('data-debug','false');
-  task.setAttribute('data-debug-console','false');
-  task.innerHTML='<span slot="reward" class="adsgram-native-reward">+20 DOGS</span><span slot="button" class="adsgram-native-button">OPEN TASK</span><span slot="claim" class="adsgram-native-claim">CLAIM REWARD</span><span slot="done" class="adsgram-native-done">COMPLETED</span>';
-  task.addEventListener('reward',()=>handleSuperTaskReward(generation,session.session_id),{once:true});
-  task.addEventListener('onError',(event)=>{console.error('[AdsGram Task] onError:',event?.detail||event);if(generation===superTaskGeneration){status.textContent='AdsGram could not load this task. Reconnecting...';note.textContent=String(event?.detail||'Check AdsGram block configuration and network.').slice(0,180);setTimeout(()=>{if(generation===superTaskGeneration)mountNextSuperTask()},2500)}});
-  task.addEventListener('onBannerNotFound',(event)=>{console.warn('[AdsGram Task] no task available:',event?.detail||event);if(generation===superTaskGeneration){status.textContent='No task is available from AdsGram right now.';note.textContent='AdsGram will be checked again automatically in a few seconds.';setTimeout(()=>{if(generation===superTaskGeneration)mountNextSuperTask()},8000)}});
-  task.addEventListener('onTooLongSession',()=>{if(generation===superTaskGeneration){status.textContent='AdsGram session expired. Reconnecting...';setTimeout(()=>{if(generation===superTaskGeneration)mountNextSuperTask()},1000)}});
-  mount.appendChild(task);
-  mount.style.pointerEvents='';
-  status.textContent='Connecting to AdsGram task inventory...';
-  note.textContent='The official AdsGram task will appear here when available. The task button is controlled by AdsGram.';
- }catch(e){console.error('[AdsGram Task] load failed:',e);status.textContent='Could not connect to AdsGram. Retrying...';note.textContent=String(e?.message||'Please check your connection and AdsGram block settings.').slice(0,180);setTimeout(()=>{if(generation===superTaskGeneration)mountNextSuperTask()},3500)}
+ superTaskMountPromise=(async()=>{
+  status.innerHTML='<span class="super-spinner"></span> Preparing AdsGram task...';
+  mount.innerHTML='';
+  try{
+   await prewarmAdsgramTaskSdk();
+   if(generation!==superTaskGeneration)return;
+   const session=await api('/super-tasks/session',{method:'POST',body:'{}'});
+   if(generation!==superTaskGeneration)return;
+   superTaskSession=session.session_id;
+   const task=document.createElement('adsgram-task');
+   task.className='adsgram-native-task';
+   task.setAttribute('data-block-id',SUPER_TASK_BLOCK_ID);
+   task.setAttribute('data-debug','false');
+   task.setAttribute('data-debug-console','false');
+   task.innerHTML='<span slot="reward" class="adsgram-native-reward">+20 DOGS</span><span slot="button" class="adsgram-native-button">OPEN TASK</span><span slot="claim" class="adsgram-native-claim">CLAIM REWARD</span><span slot="done" class="adsgram-native-done">COMPLETED</span>';
+   task.addEventListener('reward',()=>handleSuperTaskReward(generation,session.session_id),{once:true});
+   task.addEventListener('onError',(event)=>{
+    console.error('[AdsGram Task] onError:',event?.detail||event);
+    if(generation===superTaskGeneration){status.textContent='AdsGram task failed to load. Reconnecting...';note.textContent='Checking the AdsGram task connection again.';scheduleSuperTaskRetry(1500);}
+   });
+   task.addEventListener('onBannerNotFound',(event)=>{
+    console.warn('[AdsGram Task] no task available:',event?.detail||event);
+    if(generation===superTaskGeneration){status.textContent='No task is available right now.';note.textContent='AdsGram will automatically check again.';scheduleSuperTaskRetry(5000);}
+   });
+   task.addEventListener('onTooLongSession',()=>{
+    if(generation===superTaskGeneration){status.textContent='Task session expired. Reconnecting...';scheduleSuperTaskRetry(1000);}
+   });
+   mount.appendChild(task);
+   mount.style.pointerEvents='';
+   status.textContent='AdsGram task ready';
+   note.textContent='Open and complete the official task to receive +20 DOGS.';
+  }catch(e){
+   console.error('[AdsGram Task] load failed:',e);
+   if(generation===superTaskGeneration){status.textContent='Could not connect to AdsGram. Retrying...';note.textContent='The app is reconnecting automatically.';scheduleSuperTaskRetry(1500);}
+  }
+ })();
+ try{return await superTaskMountPromise;}finally{superTaskMountPromise=null;}
 }
 async function handleSuperTaskReward(generation,sessionId){
  if(superTaskBusy||generation!==superTaskGeneration)return;
