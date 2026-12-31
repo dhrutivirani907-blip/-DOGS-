@@ -136,7 +136,14 @@ CREATE TABLE IF NOT EXISTS withdrawal_ads_sessions(id UUID PRIMARY KEY,telegram_
 
 -- AdsGram native Task block rewards: daily India-time quota and one-time sessions.
 CREATE TABLE IF NOT EXISTS adsgram_task_daily(telegram_id BIGINT NOT NULL REFERENCES users(telegram_id),task_day DATE NOT NULL,completed_count INTEGER NOT NULL DEFAULT 0 CHECK(completed_count BETWEEN 0 AND 20),PRIMARY KEY(telegram_id,task_day));
+-- Existing installations may already have these tables from an earlier task-system version.
+-- CREATE TABLE IF NOT EXISTS does not add columns to an existing table, so migrate them explicitly.
+ALTER TABLE adsgram_task_daily ADD COLUMN IF NOT EXISTS task_day DATE;
+ALTER TABLE adsgram_task_daily ADD COLUMN IF NOT EXISTS completed_count INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS adsgram_task_sessions(id UUID PRIMARY KEY,telegram_id BIGINT NOT NULL REFERENCES users(telegram_id),task_day DATE NOT NULL,started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),claimed_at TIMESTAMPTZ);
+ALTER TABLE adsgram_task_sessions ADD COLUMN IF NOT EXISTS task_day DATE;
+ALTER TABLE adsgram_task_sessions ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE adsgram_task_sessions ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_adsgram_task_sessions_user_day ON adsgram_task_sessions(telegram_id,task_day);
 
 
