@@ -203,7 +203,11 @@ app.post('/api/super-tasks/session',requireUser,async(req,res)=>{
   const q=await c.query('SELECT completed_count FROM adsgram_task_daily WHERE telegram_id=$1 AND task_day=$2 FOR UPDATE',[uid,taskDay]);
   if(Number(q.rows[0].completed_count)>=20)throw new Error('Daily Super Tasks limit reached (20 tasks). Come back tomorrow.');
   // A refreshed task replaces any abandoned, unclaimed task session for this user/day.
-  await c.query('UPDATE adsgram_task_sessions SET claimed_at=NOW() WHERE telegram_id=$1 AND task_day=$2 AND claimed_at IS NULL',[uid,taskDay]);
+  // Retire every abandoned active session for this user, including legacy rows
+  // whose task_day was NULL before the daily-task migration. The database has
+  // a one-active-session-per-user unique index, so filtering by task_day here
+  // would leave those legacy rows active and make the next INSERT fail.
+  await c.query('UPDATE adsgram_task_sessions SET claimed_at=NOW() WHERE telegram_id=$1 AND claimed_at IS NULL',[uid]);
   const id=crypto.randomUUID();
   await c.query('INSERT INTO adsgram_task_sessions(id,telegram_id,task_day) VALUES($1,$2,$3)',[id,uid,taskDay]);
   await c.query('COMMIT');
