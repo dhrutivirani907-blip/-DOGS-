@@ -134,6 +134,11 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawal_ads_active_session_id UUID
 ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawal_ads_active_started_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS withdrawal_ads_sessions(id UUID PRIMARY KEY,telegram_id BIGINT NOT NULL REFERENCES users(telegram_id),started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),claimed BOOLEAN NOT NULL DEFAULT FALSE,claimed_at TIMESTAMPTZ);
 
+-- AdsGram native Task block rewards: daily India-time quota and one-time sessions.
+CREATE TABLE IF NOT EXISTS adsgram_task_daily(telegram_id BIGINT NOT NULL REFERENCES users(telegram_id),task_day DATE NOT NULL,completed_count INTEGER NOT NULL DEFAULT 0 CHECK(completed_count BETWEEN 0 AND 20),PRIMARY KEY(telegram_id,task_day));
+CREATE TABLE IF NOT EXISTS adsgram_task_sessions(id UUID PRIMARY KEY,telegram_id BIGINT NOT NULL REFERENCES users(telegram_id),task_day DATE NOT NULL,started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),claimed_at TIMESTAMPTZ);
+CREATE INDEX IF NOT EXISTS idx_adsgram_task_sessions_user_day ON adsgram_task_sessions(telegram_id,task_day);
+
 
 -- Keep compact receipts for newly approved withdrawals; old withdrawal rows are not migrated/deleted.
 CREATE TABLE IF NOT EXISTS withdrawal_receipts(
@@ -168,6 +173,66 @@ app.post('/api/adsgram/claim',requireUser,async(req,res)=>{const c=await pool.co
 app.get('/api/withdrawal-ads/status',requireUser,async(req,res)=>{try{const uid=String(req.tg.id);await pool.query(`UPDATE users SET withdrawal_ads_count=0,withdrawal_unlocked_until=NULL WHERE telegram_id=$1 AND withdrawal_unlocked_until IS NOT NULL AND withdrawal_unlocked_until<=NOW()`,[uid]);const q=await pool.query('SELECT withdrawal_ads_count,withdrawal_unlocked_until,withdrawal_ads_last_claim_at FROM users WHERE telegram_id=$1',[uid]);if(!q.rowCount)return res.status(404).json({error:'User not registered.'});const u=q.rows[0],last=u.withdrawal_ads_last_claim_at;res.json({progress:Number(u.withdrawal_ads_count||0),unlocked_until:u.withdrawal_unlocked_until,cooldown_until:last&&Date.now()-new Date(last).getTime()<60000?new Date(new Date(last).getTime()+60000).toISOString():null})}catch(e){res.status(500).json({error:'Could not load withdrawal unlock status.'})}});
 app.post('/api/withdrawal-ads/start',requireUser,async(req,res)=>{const c=await pool.connect();try{await c.query('BEGIN');const uid=String(req.tg.id),id=crypto.randomUUID();const q=await c.query('SELECT is_banned,withdrawal_ads_count,withdrawal_unlocked_until,withdrawal_ads_last_claim_at FROM users WHERE telegram_id=$1 FOR UPDATE',[uid]);if(!q.rowCount||q.rows[0].is_banned)throw new Error('Account unavailable.');const u=q.rows[0];if(u.withdrawal_unlocked_until&&new Date(u.withdrawal_unlocked_until)>new Date())throw new Error('Withdrawal is already unlocked.');if(u.withdrawal_unlocked_until&&new Date(u.withdrawal_unlocked_until)<=new Date()){await c.query('UPDATE users SET withdrawal_ads_count=0,withdrawal_unlocked_until=NULL WHERE telegram_id=$1',[uid]);u.withdrawal_ads_count=0}if(Number(u.withdrawal_ads_count)>=10)throw new Error('All 10 ads completed. Refresh withdrawal status.');if(u.withdrawal_ads_last_claim_at&&Date.now()-new Date(u.withdrawal_ads_last_claim_at).getTime()<60000)throw new Error(`Please wait ${Math.ceil((60000-(Date.now()-new Date(u.withdrawal_ads_last_claim_at).getTime()))/1000)} seconds before the next ad.`);await c.query('UPDATE users SET withdrawal_ads_active_session_id=$2,withdrawal_ads_active_started_at=NOW() WHERE telegram_id=$1',[uid,id]);await c.query('COMMIT');res.json({session_id:id})}catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message||'Could not start unlock ad.'})}finally{c.release()}});
 app.post('/api/withdrawal-ads/claim',requireUser,async(req,res)=>{const c=await pool.connect();try{await c.query('BEGIN');const uid=String(req.tg.id);const q=await c.query('SELECT is_banned,withdrawal_ads_count,withdrawal_unlocked_until,withdrawal_ads_last_claim_at,withdrawal_ads_active_session_id,withdrawal_ads_active_started_at FROM users WHERE telegram_id=$1 FOR UPDATE',[uid]);if(!q.rowCount||q.rows[0].is_banned)throw new Error('Account unavailable.');const u=q.rows[0];if(req.body.done!==true||!u.withdrawal_ads_active_session_id||u.withdrawal_ads_active_session_id!==req.body.session_id)throw new Error('Ad completion was not confirmed.');if((Date.now()-new Date(u.withdrawal_ads_active_started_at).getTime())<1000)throw new Error('Please complete the Adsgram interstitial ad first.');if(u.withdrawal_unlocked_until&&new Date(u.withdrawal_unlocked_until)>new Date())throw new Error('Withdrawal is already unlocked.');if(u.withdrawal_ads_last_claim_at&&Date.now()-new Date(u.withdrawal_ads_last_claim_at).getTime()<60000)throw new Error('Please wait 1 minute between ads.');const count=Number(u.withdrawal_ads_count||0)+1;const unlock=count>=10;await c.query(`UPDATE users SET withdrawal_ads_count=$2,withdrawal_ads_last_claim_at=NOW(),withdrawal_unlocked_until=CASE WHEN $3 THEN NOW()+INTERVAL '2 hours' ELSE NULL END,withdrawal_ads_active_session_id=NULL,withdrawal_ads_active_started_at=NULL WHERE telegram_id=$1`,[uid,count,unlock]);await c.query('INSERT INTO withdrawal_ads_sessions(id,telegram_id,claimed,claimed_at) VALUES($1,$2,TRUE,NOW())',[req.body.session_id,uid]);await c.query('COMMIT');res.json({success:true,progress:count,unlocked:unlock,unlocked_until:unlock?new Date(Date.now()+7200000).toISOString():null})}catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message})}finally{c.release()}});
+// AdsGram native Task block: client receives AdsGram's official `reward` event.
+// The backend enforces a per-user, India-calendar-day cap and single-use reward sessions.
+app.get('/api/super-tasks/status',requireUser,async(req,res)=>{
+ try{
+  const uid=String(req.tg.id);
+  const q=await pool.query(`SELECT completed_count FROM adsgram_task_daily WHERE telegram_id=$1 AND task_day=(NOW() AT TIME ZONE 'Asia/Kolkata')::date`,[uid]);
+  const completed=Number(q.rows[0]?.completed_count||0);
+  res.json({completed_today:completed,daily_limit:20,reward:20,remaining:Math.max(0,20-completed)});
+ }catch(e){res.status(500).json({error:'Could not load Super Tasks status.'})}
+});
+app.post('/api/super-tasks/session',requireUser,async(req,res)=>{
+ const c=await pool.connect();
+ try{
+  await c.query('BEGIN');
+  const uid=String(req.tg.id);
+  const u=await c.query('SELECT is_banned FROM users WHERE telegram_id=$1 FOR UPDATE',[uid]);
+  if(!u.rowCount||u.rows[0].is_banned)throw new Error('Account unavailable.');
+  const day=await c.query("SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS task_day");
+  const taskDay=day.rows[0].task_day;
+  await c.query('INSERT INTO adsgram_task_daily(telegram_id,task_day,completed_count) VALUES($1,$2,0) ON CONFLICT(telegram_id,task_day) DO NOTHING',[uid,taskDay]);
+  const q=await c.query('SELECT completed_count FROM adsgram_task_daily WHERE telegram_id=$1 AND task_day=$2 FOR UPDATE',[uid,taskDay]);
+  if(Number(q.rows[0].completed_count)>=20)throw new Error('Daily Super Tasks limit reached (20 tasks). Come back tomorrow.');
+  // A refreshed task replaces any abandoned, unclaimed task session for this user/day.
+  await c.query('UPDATE adsgram_task_sessions SET claimed_at=NOW() WHERE telegram_id=$1 AND task_day=$2 AND claimed_at IS NULL',[uid,taskDay]);
+  const id=crypto.randomUUID();
+  await c.query('INSERT INTO adsgram_task_sessions(id,telegram_id,task_day) VALUES($1,$2,$3)',[id,uid,taskDay]);
+  await c.query('COMMIT');
+  res.json({session_id:id,completed_today:Number(q.rows[0].completed_count),daily_limit:20});
+ }catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message||'Could not prepare the next task.'})}
+ finally{c.release()}
+});
+app.post('/api/super-tasks/claim',requireUser,async(req,res)=>{
+ const c=await pool.connect();
+ try{
+  await c.query('BEGIN');
+  const uid=String(req.tg.id),sessionId=String(req.body.session_id||'');
+  if(!/^[0-9a-f-]{36}$/i.test(sessionId))throw new Error('Invalid task session. Reload the task and try again.');
+  const u=await c.query('SELECT is_banned FROM users WHERE telegram_id=$1 FOR UPDATE',[uid]);
+  if(!u.rowCount||u.rows[0].is_banned)throw new Error('Account unavailable.');
+  const session=await c.query('SELECT * FROM adsgram_task_sessions WHERE id=$1 AND telegram_id=$2 FOR UPDATE',[sessionId,uid]);
+  if(!session.rowCount||session.rows[0].claimed_at)throw new Error('This task reward was already claimed or the task session expired.');
+  const today=await c.query("SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS task_day");
+  const taskDay=today.rows[0].task_day;
+  if(String(session.rows[0].task_day)!==String(taskDay))throw new Error('This task belongs to a previous day. Load today\'s task again.');
+  await c.query('INSERT INTO adsgram_task_daily(telegram_id,task_day,completed_count) VALUES($1,$2,0) ON CONFLICT(telegram_id,task_day) DO NOTHING',[uid,taskDay]);
+  const daily=await c.query('SELECT completed_count FROM adsgram_task_daily WHERE telegram_id=$1 AND task_day=$2 FOR UPDATE',[uid,taskDay]);
+  const count=Number(daily.rows[0].completed_count||0);
+  if(count>=20)throw new Error('Daily Super Tasks limit reached (20 tasks).');
+  const updated=await c.query('UPDATE adsgram_task_sessions SET claimed_at=NOW() WHERE id=$1 AND claimed_at IS NULL RETURNING id',[sessionId]);
+  if(!updated.rowCount)throw new Error('This task reward was already claimed.');
+  await c.query('UPDATE adsgram_task_daily SET completed_count=completed_count+1 WHERE telegram_id=$1 AND task_day=$2',[uid,taskDay]);
+  const user=await c.query('UPDATE users SET balance=balance+20 WHERE telegram_id=$1 RETURNING balance',[uid]);
+  const final=await c.query('SELECT completed_count FROM adsgram_task_daily WHERE telegram_id=$1 AND task_day=$2',[uid,taskDay]);
+  await c.query('INSERT INTO admin_logs(action,details) VALUES($1,$2)',['adsgram_task_reward',JSON.stringify({telegram_id:uid,session_id:sessionId,reward:20,completed_today:Number(final.rows[0].completed_count)})]);
+  await c.query('COMMIT');
+  res.json({success:true,reward:20,balance:Number(user.rows[0].balance),completed_today:Number(final.rows[0].completed_count),daily_limit:20,remaining:Math.max(0,20-Number(final.rows[0].completed_count))});
+ }catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message||'Could not credit Super Task reward.'})}
+ finally{c.release()}
+});
+
 // Telegram task claims; Adsgram interstitial rewards are handled by the ad endpoints.
 app.get('/api/tasks',requireUser,async(req,res)=>{try{const q=await pool.query(`SELECT t.id,t.title,t.url,CASE WHEN t.url LIKE 'https://t.me/%' THEN 50 ELSE t.reward END AS reward,EXISTS(SELECT 1 FROM task_claims c WHERE c.task_id=t.id AND c.telegram_id=$1) claimed FROM tasks t WHERE t.active=TRUE AND (t.url LIKE 'https://t.me/%' OR t.url LIKE 'https://telegram.me/%') ORDER BY t.id DESC`,[String(req.tg.id)]);res.json({tasks:q.rows.map(x=>({...x,reward:Number(x.reward)}))})}catch(e){res.status(500).json({error:'Could not load tasks.'})}});
 app.post('/api/tasks/:id/claim',requireUser,async(req,res)=>{const c=await pool.connect();try{await c.query('BEGIN');const t=await c.query(`SELECT * FROM tasks WHERE id=$1 AND active=TRUE AND (url LIKE 'https://t.me/%' OR url LIKE 'https://telegram.me/%') FOR UPDATE`,[req.params.id]);if(!t.rowCount)throw new Error('Task is no longer available.');const taskReward=String(t.rows[0].url).startsWith('https://t.me/')?50:Number(t.rows[0].reward);if(String(t.rows[0].url).startsWith('https://t.me/'))await c.query('UPDATE tasks SET reward=50 WHERE id=$1',[t.rows[0].id]);await c.query('INSERT INTO task_claims(task_id,telegram_id,reward) VALUES($1,$2,$3)',[t.rows[0].id,String(req.tg.id),taskReward]);await c.query('UPDATE users SET balance=balance+$2 WHERE telegram_id=$1',[String(req.tg.id),taskReward]);await c.query('COMMIT');res.json({success:true,reward:taskReward})}catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.code==='23505'?'This task was already claimed.':e.message})}finally{c.release()}});
