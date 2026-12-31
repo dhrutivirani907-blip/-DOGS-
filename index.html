@@ -170,53 +170,69 @@ async function watchAdsgram(){
  finally{btn.textContent='WATCH INTERSTITIAL AD';}
 }
 let miningState={progress:0,balance:0,mining_rate:0,miners:[]},miningBusy=false;async function loadMining(){try{miningState=await api('/mining/status');renderMining()}catch(e){document.getElementById('mineAdNote').textContent=e.message}}function renderMining(){const s=miningState,active=(s.miners||[]).length;document.getElementById('mineActive').textContent=active+' / '+Number(s.mining_rate||0).toFixed(1)+' DOGS per second';document.getElementById('mineBalance').textContent=Number(s.balance||0).toFixed(3);document.getElementById('mineProgressText').textContent=s.progress+' / 10';document.getElementById('mineProgressFill').style.width=(s.progress*10)+'%';const daily=Number(s.daily_miners||0);document.getElementById('mineDailyProgress').textContent=daily+' / 10 MINERS';document.getElementById('mineDailyProgressFill').style.width=Math.min(100,daily*10)+'%';document.getElementById('mineRings').classList.toggle('active',active>0);document.getElementById('mineClaimBtn').disabled=Number(s.balance)<1;document.getElementById('mineClaimNote').textContent=Number(s.balance)>=1?'You can claim your mining balance now.':'Collect at least 1 DOGS to claim.';const list=document.getElementById('mineList');list.innerHTML='';(s.miners||[]).slice(0,2).forEach((m,i)=>{const row=document.createElement('div');row.className='mine-miner';row.textContent='Miner '+(i+1)+' ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· 0.3 DOGS/sec ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· '+Math.max(0,Math.ceil((new Date(m.expires_at)-Date.now())/1000))+'s left';list.append(row)});if(active>2){const more=document.createElement('div');more.className='mine-miner';more.textContent='+'+(active-2)+' more active miners';list.append(more)}if(!active)list.textContent='No active miners.';const left=s.cooldown_until?Math.max(0,Math.ceil((new Date(s.cooldown_until)-Date.now())/1000)):0;const b=document.getElementById('mineAdBtn');b.disabled=left>0||miningBusy||Number(s.daily_miners||0)>=10;b.textContent=Number(s.daily_miners||0)>=10?'DAILY LIMIT REACHED':left>0?'WAIT '+left+'s':'WATCH INTERSTITIAL AD';document.getElementById('mineAdNote').textContent=Number(s.daily_miners||0)>=10?'Daily limit reached. Come back tomorrow to activate up to 10 more miners.':left>0?'Next mining ad available in '+left+' seconds.':'Watch '+(10-s.progress)+' more Adsgram ads to activate a miner.'}async function watchMiningAd(){if(miningBusy)return;const b=document.getElementById('mineAdBtn');miningBusy=true;b.disabled=true;b.textContent='LOADING ADS...';try{if(!tg?.initData)throw new Error('Open this app from Telegram first.');if(!window.Adsgram?.init)throw new Error('Adsgram is not loaded.');const session=await api('/mining/start',{method:'POST',body:'{}'});await showInterstitialAd();const d=await api('/mining/claim-ad',{method:'POST',body:JSON.stringify({session_id:session.session_id,done:true})});miningState=d;renderMining();if(d.miner_activated)modal('+1 MINER ACTIVE','You completed 10 Adsgram ads. One DOGS miner is now active for 5 minutes. Daily limit: 10 miners.');else toast('Mining ad completed. '+d.progress+'/10 ads.')}catch(e){toast(e.message);await loadMining()}finally{miningBusy=false;renderMining()}}async function claimMining(){try{const d=await api('/mining/claim',{method:'POST',body:'{}'});await refresh();await loadMining();modal('DOGS CLAIMED',fmt(d.claimed)+' DOGS added to your total DOGS balance.')}catch(e){toast(e.message)}}setInterval(()=>{if(document.getElementById('mining')?.classList.contains('active'))loadMining()},1000);
-// AdsGram native Task block integration. AdsGram's Task format is a web component;
-// it does not use Adsgram.init() (that API is for Rewarded/Interstitial only).
+// AdsGram native Task block integration.
+// Task rewards are credited only after AdsGram emits its genuine `reward` event.
 const SUPER_TASK_BLOCK_ID='task-69294';
 const ADSGRAM_TASK_SDK_URL='https://sad.adsgram.ai/js/sad.min.js';
 let superTaskCount=0,superTaskBusy=false,superTaskSession=null,superTaskGeneration=0,adsgramSdkPromise=null;
-function waitForAdsgramTaskDefinition(timeoutMs=8000){
- if(window.customElements?.get('adsgram-task'))return Promise.resolve();
- if(!window.customElements) return Promise.reject(new Error('Custom Elements are not supported in this browser.'));
+let superTaskStatusPromise=null,superTaskMountPromise=null,superTaskRetryTimer=null;
+
+function taskRequest(path,options={},timeoutMs=12000){
  return Promise.race([
-  customElements.whenDefined('adsgram-task'),
-  new Promise((_,reject)=>setTimeout(()=>reject(new Error('AdsGram task component did not become ready. Check the AdsGram SDK and block configuration.')),timeoutMs))
+  api(path,options),
+  new Promise((_,reject)=>setTimeout(()=>reject(new Error('The task server is taking too long. Reconnecting automatically...')),timeoutMs))
+ ]);
+}
+function waitForAdsgramTaskDefinition(timeoutMs=10000){
+ if(window.customElements?.get('adsgram-task'))return Promise.resolve(true);
+ if(!window.customElements)return Promise.reject(new Error('This browser does not support AdsGram tasks.'));
+ return Promise.race([
+  customElements.whenDefined('adsgram-task').then(()=>true),
+  new Promise((_,reject)=>setTimeout(()=>reject(new Error('AdsGram task component did not start.')),timeoutMs))
  ]);
 }
 async function prewarmAdsgramTaskSdk(){
  if(window.customElements?.get('adsgram-task'))return true;
- if(!window.customElements)throw new Error('Custom Elements are not supported in this browser.');
+ if(!window.customElements)throw new Error('This browser does not support AdsGram tasks.');
  if(!adsgramSdkPromise){
   adsgramSdkPromise=(async()=>{
    let script=document.getElementById('adsgram-sdk');
-   if(!script || script.dataset.loadError==='1'){
+   if(window.customElements?.get('adsgram-task'))return true;
+   if(!script||script.dataset.loadError==='1'){
     if(script)script.remove();
     script=document.createElement('script');
     script.id='adsgram-sdk';script.src=ADSGRAM_TASK_SDK_URL;script.async=true;
     document.head.appendChild(script);
    }
-   if(script.dataset.loaded!=='1'){
+   if(script.dataset.loaded!=='1'&&!window.customElements?.get('adsgram-task')){
     await Promise.race([
      new Promise((resolve,reject)=>{
-      if(script.dataset.loaded==='1')resolve();
-      else {script.addEventListener('load',()=>{script.dataset.loaded='1';resolve()},{once:true});script.addEventListener('error',()=>reject(new Error('AdsGram SDK download failed.')),{once:true});}
+      if(script.dataset.loaded==='1')return resolve();
+      script.addEventListener('load',()=>{script.dataset.loaded='1';resolve()},{once:true});
+      script.addEventListener('error',()=>{script.dataset.loadError='1';reject(new Error('AdsGram SDK download failed.'))},{once:true});
      }),
-     new Promise((_,reject)=>setTimeout(()=>reject(new Error('AdsGram SDK download timed out.')),8000))
+     new Promise((_,reject)=>setTimeout(()=>reject(new Error('AdsGram SDK download timed out.')),10000))
     ]);
    }
-   await waitForAdsgramTaskDefinition(8000);
+   await waitForAdsgramTaskDefinition(10000);
    return true;
   })().catch(e=>{adsgramSdkPromise=null;throw e});
  }
  return adsgramSdkPromise;
 }
-let superTaskStatusPromise=null,superTaskMountPromise=null,superTaskRetryTimer=null;
-function scheduleSuperTaskRetry(delay=1200){
+function scheduleSuperTaskRetry(delay=2500){
  if(superTaskRetryTimer)clearTimeout(superTaskRetryTimer);
  superTaskRetryTimer=setTimeout(()=>{
   superTaskRetryTimer=null;
-  if(document.getElementById('milestone')?.classList.contains('active')&&!superTaskBusy)loadSuperTasks();
+  if(!superTaskBusy&&superTaskCount<20)loadSuperTasks();
  },delay);
+}
+function renderSuperTaskCount(){
+ const count=Math.min(20,superTaskCount);
+ const countEl=document.getElementById('superTaskCount');
+ const progressEl=document.getElementById('superTaskProgress');
+ if(countEl)countEl.textContent=count;
+ if(progressEl)progressEl.style.width=(count/20*100)+'%';
 }
 async function loadSuperTasks(){
  const status=document.getElementById('superTaskStatus');
@@ -225,44 +241,51 @@ async function loadSuperTasks(){
  superTaskStatusPromise=(async()=>{
   status.innerHTML='<span class="super-spinner"></span> Loading your task...';
   try{
-   // Warm the SDK while the account progress request is in flight.
-   const [d]=await Promise.all([api('/super-tasks/status'),prewarmAdsgramTaskSdk()]);
+   // A slow Render wake-up or a slow SDK must not leave the screen spinning forever.
+   const results=await Promise.all([
+    taskRequest('/super-tasks/status',{},12000),
+    prewarmAdsgramTaskSdk()
+   ]);
+   const d=results[0];
    superTaskCount=Number(d.completed_today||0);
    renderSuperTaskCount();
-   if(superTaskCount>=20){status.textContent='Daily task limit reached. Come back tomorrow!';document.getElementById('superTaskMount').innerHTML='';document.getElementById('superTaskNote').textContent='You have completed all 20 tasks for today.';return;}
+   if(superTaskCount>=20){
+    status.textContent='Daily task limit reached. Come back tomorrow!';
+    document.getElementById('superTaskMount').innerHTML='';
+    superTaskSession=null;
+    document.getElementById('superTaskNote').textContent='You have completed all 20 tasks for today.';
+    return;
+   }
    await mountNextSuperTask();
   }catch(e){
-   console.error('[AdsGram Task] initial load failed:',e);
-   status.textContent='AdsGram task is temporarily unavailable.';
-   document.getElementById('superTaskNote').textContent='Reconnecting automatically. Please keep this page open.';
-   scheduleSuperTaskRetry(1500);
+   console.error('[AdsGram Task] load failed:',e);
+   status.textContent='AdsGram task is reconnecting...';
+   document.getElementById('superTaskNote').textContent='The task could not load yet. The app will retry automatically.';
+   scheduleSuperTaskRetry(2500);
   }
  })();
  try{return await superTaskStatusPromise;}finally{superTaskStatusPromise=null;}
 }
-function renderSuperTaskCount(){
- const count=Math.min(20,superTaskCount);
- document.getElementById('superTaskCount').textContent=count;
- document.getElementById('superTaskProgress').style.width=(count/20*100)+'%';
-}
 async function mountNextSuperTask(){
- const status=document.getElementById('superTaskStatus'),mount=document.getElementById('superTaskMount'),note=document.getElementById('superTaskNote');
- if(superTaskBusy)return;
+ const status=document.getElementById('superTaskStatus');
+ const mount=document.getElementById('superTaskMount');
+ const note=document.getElementById('superTaskNote');
+ if(!status||!mount||superTaskBusy)return;
  if(superTaskMountPromise)return superTaskMountPromise;
- /* Keep the already-loaded task/session when the user switches tabs and comes back. */
+ // Keep a live task if the user only changes tabs; never replace it unnecessarily.
  if(superTaskSession&&mount.querySelector('adsgram-task'))return;
- if(superTaskCount>=20){status.textContent='Daily task limit reached. Come back tomorrow!';mount.innerHTML='';note.textContent='You have completed all 20 tasks for today.';return;}
+ if(superTaskCount>=20){status.textContent='Daily task limit reached. Come back tomorrow!';mount.innerHTML='';return;}
  const generation=++superTaskGeneration;
  superTaskMountPromise=(async()=>{
-  status.innerHTML='<span class="super-spinner"></span> Preparing AdsGram task...';
+  status.innerHTML='<span class="super-spinner"></span> Preparing your next task...';
   mount.innerHTML='';
+  mount.style.pointerEvents='';
   try{
-   // Load the AdsGram SDK and create the server reward session in parallel.
-   // The previous sequential flow made the task widget wait for both operations.
-   const [session]=await Promise.all([
-    api('/super-tasks/session',{method:'POST',body:'{}'}),
+   const results=await Promise.all([
+    taskRequest('/super-tasks/session',{method:'POST',body:'{}'},15000),
     prewarmAdsgramTaskSdk()
    ]);
+   const session=results[0];
    if(generation!==superTaskGeneration)return;
    superTaskSession=session.session_id;
    const task=document.createElement('adsgram-task');
@@ -274,22 +297,26 @@ async function mountNextSuperTask(){
    task.addEventListener('reward',()=>handleSuperTaskReward(generation,session.session_id),{once:true});
    task.addEventListener('onError',(event)=>{
     console.error('[AdsGram Task] onError:',event?.detail||event);
-    if(generation===superTaskGeneration){status.textContent='AdsGram task failed to load. Reconnecting...';note.textContent='Checking the AdsGram task connection again.';scheduleSuperTaskRetry(1500);}
+    if(generation===superTaskGeneration){superTaskSession=null;mount.innerHTML='';status.textContent='AdsGram could not load this task. Retrying...';note.textContent='Checking AdsGram again automatically.';scheduleSuperTaskRetry(2500);}
    });
    task.addEventListener('onBannerNotFound',(event)=>{
     console.warn('[AdsGram Task] no task available:',event?.detail||event);
-    if(generation===superTaskGeneration){status.textContent='No task is available right now.';note.textContent='AdsGram will automatically check again.';scheduleSuperTaskRetry(5000);}
+    if(generation===superTaskGeneration){superTaskSession=null;mount.innerHTML='';status.textContent='No live task is available right now.';note.textContent='AdsGram will check again automatically.';scheduleSuperTaskRetry(7000);}
    });
    task.addEventListener('onTooLongSession',()=>{
-    if(generation===superTaskGeneration){status.textContent='Task session expired. Reconnecting...';scheduleSuperTaskRetry(1000);}
+    if(generation===superTaskGeneration){superTaskSession=null;status.textContent='Task session expired. Reconnecting...';scheduleSuperTaskRetry(1500);}
    });
-   mount.appendChild(task);
-   mount.style.pointerEvents='';
-   status.textContent='AdsGram connected. Your task is loading automatically...';
-   note.textContent='A new task will load automatically after each completed task. If AdsGram has no live task available, the app will retry.';
+   // A brand-new custom element resets AdsGram's old CLAIM/COMPLETED visual state.
+   mount.replaceChildren(task);
+   status.textContent='AdsGram connected. Your task is ready.';
+   note.textContent='Complete the task to receive +20 DOGS. The next task loads automatically.';
   }catch(e){
-   console.error('[AdsGram Task] load failed:',e);
-   if(generation===superTaskGeneration){status.textContent='Could not connect to AdsGram. Retrying...';note.textContent='The app is reconnecting automatically.';scheduleSuperTaskRetry(1500);}
+   console.error('[AdsGram Task] next task load failed:',e);
+   if(generation===superTaskGeneration){
+    status.textContent='Could not load the task. Reconnecting...';
+    note.textContent='Please wait; the app will automatically try again.';
+    scheduleSuperTaskRetry(2500);
+   }
   }
  })();
  try{return await superTaskMountPromise;}finally{superTaskMountPromise=null;}
@@ -297,28 +324,54 @@ async function mountNextSuperTask(){
 async function handleSuperTaskReward(generation,sessionId){
  if(superTaskBusy||generation!==superTaskGeneration)return;
  superTaskBusy=true;
- const status=document.getElementById('superTaskStatus'),note=document.getElementById('superTaskNote');
- status.textContent='Task completed! Crediting 20 DOGS...';
- // Keep the task area locked while the reward is processed and the next task loads.
- document.getElementById('superTaskMount').style.pointerEvents='none';
+ const status=document.getElementById('superTaskStatus');
+ const note=document.getElementById('superTaskNote');
+ const mount=document.getElementById('superTaskMount');
+ status.textContent='Task completed! Confirming your +20 DOGS reward...';
+ mount.style.pointerEvents='none';
  try{
-  const result=await api('/super-tasks/claim',{method:'POST',body:JSON.stringify({session_id:sessionId})});
+  const result=await taskRequest('/super-tasks/claim',{method:'POST',body:JSON.stringify({session_id:sessionId})},15000);
+  // The server has committed the reward. Refresh balance in the background so a slow
+  // /me request cannot block the next AdsGram task from appearing.
   superTaskSession=null;
   superTaskCount=Number(result.completed_today||superTaskCount+1);
-  await refresh();
   renderSuperTaskCount();
   toast('+20 DOGS credited!');
-  status.textContent='Reward credited. Loading your next task...';
+  status.textContent='Reward credited. Loading the next task...';
   note.textContent=superTaskCount+'/20 tasks completed today.';
+  refresh().catch(e=>console.warn('[DOGS] balance refresh delayed:',e));
+  mount.innerHTML='';
   superTaskBusy=false;
-  document.getElementById('superTaskMount').style.pointerEvents='';
+  mount.style.pointerEvents='';
+  if(superTaskCount>=20){
+   status.textContent='Daily task limit reached. Come back tomorrow!';
+   note.textContent='You have completed all 20 tasks for today.';
+   return;
+  }
   await mountNextSuperTask();
  }catch(e){
+  console.error('[AdsGram Task] reward confirmation failed:',e);
   superTaskBusy=false;
-  document.getElementById('superTaskMount').style.pointerEvents='';
-  status.textContent=e.message||'Could not credit task reward.';
-  note.textContent='Please wait while your task status is refreshed.';
-  await loadSuperTasks();
+  mount.style.pointerEvents='';
+  status.textContent=e.message||'Reward confirmation is taking longer than expected.';
+  note.textContent='Checking your saved progress and reconnecting...';
+  // Re-read the server count. If the reward committed despite a delayed response,
+  // this avoids asking the user to complete or claim the same task again.
+  try{
+   const d=await taskRequest('/super-tasks/status',{},10000);
+   const latest=Number(d.completed_today||0);
+   if(latest>superTaskCount){
+    superTaskCount=latest;superTaskSession=null;renderSuperTaskCount();
+    refresh().catch(()=>{});
+    mount.innerHTML='';
+    if(superTaskCount<20)await mountNextSuperTask();
+    else {status.textContent='Daily task limit reached. Come back tomorrow!';note.textContent='You have completed all 20 tasks for today.';}
+    return;
+   }
+  }catch(checkError){console.warn('[AdsGram Task] progress check failed:',checkError);}
+  superTaskSession=null;
+  mount.innerHTML='';
+  scheduleSuperTaskRetry(2000);
  }
 }
 async function loadTasks(){
