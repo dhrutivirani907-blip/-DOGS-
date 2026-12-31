@@ -202,14 +202,37 @@ app.post('/api/super-tasks/session',requireUser,async(req,res)=>{
   await c.query('INSERT INTO adsgram_task_daily(telegram_id,task_day,completed_count) VALUES($1,$2,0) ON CONFLICT(telegram_id,task_day) DO NOTHING',[uid,taskDay]);
   const q=await c.query('SELECT completed_count FROM adsgram_task_daily WHERE telegram_id=$1 AND task_day=$2 FOR UPDATE',[uid,taskDay]);
   if(Number(q.rows[0].completed_count)>=20)throw new Error('Daily Super Tasks limit reached (20 tasks). Come back tomorrow.');
-  // A refreshed task replaces any abandoned, unclaimed task session for this user/day.
-  // Retire every abandoned active session for this user, including legacy rows
-  // whose task_day was NULL before the daily-task migration. The database has
-  // a one-active-session-per-user unique index, so filtering by task_day here
-  // would leave those legacy rows active and make the next INSERT fail.
-  await c.query('UPDATE adsgram_task_sessions SET claimed_at=NOW() WHERE telegram_id=$1 AND claimed_at IS NULL',[uid]);
-  const id=crypto.randomUUID();
-  await c.query('INSERT INTO adsgram_task_sessions(id,telegram_id,task_day) VALUES($1,$2,$3)',[id,uid,taskDay]);
+  // Reuse an existing unclaimed session instead of creating another active row.
+  // This is compatible with the database's one-active-session-per-user index.
+  let active=await c.query(
+   'SELECT id FROM adsgram_task_sessions WHERE telegram_id=$1 AND claimed_at IS NULL ORDER BY started_at DESC LIMIT 1 FOR UPDATE',
+   [uid]
+  );
+  let id;
+  if(active.rowCount){
+   id=active.rows[0].id;
+   await c.query(
+    'UPDATE adsgram_task_sessions SET task_day=$2,started_at=NOW() WHERE id=$1',
+    [id,taskDay]
+   );
+  }else{
+   id=crypto.randomUUID();
+   // ON CONFLICT protects against a concurrent/retried request. If the unique
+   // index wins the race, return the already-active session below.
+   const inserted=await c.query(
+    'INSERT INTO adsgram_task_sessions(id,telegram_id,task_day) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id',
+    [id,uid,taskDay]
+   );
+   if(!inserted.rowCount){
+    active=await c.query(
+     'SELECT id FROM adsgram_task_sessions WHERE telegram_id=$1 AND claimed_at IS NULL ORDER BY started_at DESC LIMIT 1',
+     [uid]
+    );
+    if(!active.rowCount)throw new Error('A task session is already active. Please retry in a moment.');
+    id=active.rows[0].id;
+    await c.query('UPDATE adsgram_task_sessions SET task_day=$2,started_at=NOW() WHERE id=$1',[id,taskDay]);
+   }
+  }
   await c.query('COMMIT');
   res.json({session_id:id,completed_today:Number(q.rows[0].completed_count),daily_limit:20});
  }catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message||'Could not prepare the next task.'})}
