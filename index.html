@@ -224,38 +224,58 @@ function renderSuperTaskCount(){
  if(countEl)countEl.textContent=count;
  if(progressEl)progressEl.style.width=(count/20*100)+'%';
 }
+
 async function loadSuperTasks(){
  const status=document.getElementById('superTaskStatus');
- if(!status)return;
+ const mount=document.getElementById('superTaskMount');
+
+ if(!status||!mount)return;
+
+ // Existing task is already active. Never show loading over it.
+ if(superTaskSession && mount.querySelector('adsgram-task')){
+  return;
+ }
+
  if(superTaskStatusPromise)return superTaskStatusPromise;
+
  superTaskStatusPromise=(async()=>{
   status.innerHTML='<span class="super-spinner"></span> Loading your task...';
+
   try{
-   // A slow Render wake-up or a slow SDK must not leave the screen spinning forever.
    const results=await Promise.all([
     taskRequest('/super-tasks/status',{},12000),
     prewarmAdsgramTaskSdk()
    ]);
+
    const d=results[0];
    superTaskCount=Number(d.completed_today||0);
    renderSuperTaskCount();
+
    if(superTaskCount>=20){
     status.textContent='Daily task limit reached. Come back tomorrow!';
-    document.getElementById('superTaskMount').innerHTML='';
+    mount.replaceChildren();
     superTaskSession=null;
     document.getElementById('superTaskNote').textContent='You have completed all 20 tasks for today.';
     return;
    }
+
    await mountNextSuperTask();
+
   }catch(e){
    console.error('[AdsGram Task] load failed:',e);
-   status.textContent='AdsGram task is reconnecting...';
-   document.getElementById('superTaskNote').textContent='The task could not load yet. The app will retry automatically.';
+   status.textContent='AdsGram is reconnecting: '+(e.message||'Please wait');
+   document.getElementById('superTaskNote').textContent='The task will retry automatically.';
    scheduleSuperTaskRetry(2500);
   }
  })();
- try{return await superTaskStatusPromise;}finally{superTaskStatusPromise=null;}
+
+ try{
+  return await superTaskStatusPromise;
+ }finally{
+  superTaskStatusPromise=null;
+ }
 }
+
 async function mountNextSuperTask(){
  const status=document.getElementById('superTaskStatus');
  const mount=document.getElementById('superTaskMount');
@@ -263,7 +283,10 @@ async function mountNextSuperTask(){
  if(!status||!mount||superTaskBusy)return;
  if(superTaskMountPromise)return superTaskMountPromise;
  // Keep a live task if the user only changes tabs; never replace it unnecessarily.
- if(superTaskSession&&mount.querySelector('adsgram-task'))return;
+ if(superTaskSession&&mount.querySelector('adsgram-task')){
+ status.textContent='Task widget active. Complete the task to receive +20 DOGS.';
+ return;
+}
  if(superTaskCount>=20){status.textContent='Daily task limit reached. Come back tomorrow!';mount.innerHTML='';return;}
  const generation=++superTaskGeneration;
  superTaskMountPromise=(async()=>{
@@ -276,6 +299,8 @@ async function mountNextSuperTask(){
     prewarmAdsgramTaskSdk()
    ]);
    const session=results[0];
+   await new Promise(resolve=>setTimeout(resolve,350));
+if(generation!==superTaskGeneration)return;
    if(generation!==superTaskGeneration)return;
    superTaskSession=session.session_id;
    const task=document.createElement('adsgram-task');
@@ -331,9 +356,9 @@ async function handleSuperTaskReward(generation,sessionId){
   status.textContent='Reward credited. Loading the next task...';
   note.textContent=superTaskCount+'/20 tasks completed today.';
   refresh().catch(e=>console.warn('[DOGS] balance refresh delayed:',e));
-  mount.innerHTML='';
-  superTaskBusy=false;
-  mount.style.pointerEvents='';
+  mount.replaceChildren();
+superTaskBusy=false;
+mount.style.pointerEvents='';
   if(superTaskCount>=20){
    status.textContent='Daily task limit reached. Come back tomorrow!';
    note.textContent='You have completed all 20 tasks for today.';
