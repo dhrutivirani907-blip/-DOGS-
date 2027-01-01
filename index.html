@@ -126,7 +126,7 @@ function showAppError(message){document.getElementById('userShort').textContent=
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function renderMe(){document.getElementById('balance').textContent=fmt(me.balance);document.getElementById('withdrawBalance').textContent=fmt(me.balance);document.getElementById('adsCount').textContent=fmt(me.ads_watched);document.getElementById('refCount').textContent=fmt(me.referral_count);document.getElementById('refCount2').textContent=fmt(me.referral_count);document.getElementById('userShort').textContent=me.user_code;document.getElementById('profileId').textContent=me.user_code;document.getElementById('refLink').value=me.referral_link}
 async function refresh(){me=await api('/me');renderMe()}
-const ADSGRAM_REWARD_BLOCK_ID=69436;
+const ADSGRAM_REWARD_BLOCK_ID = '69436';
 async function showAdsgramRewardedVideo(){if(!window.Adsgram?.init)throw new Error('Adsgram is not loaded. Please try again.');const result=await window.Adsgram.init({blockId:ADSGRAM_REWARD_BLOCK_ID}).show();if(!result||result.done!==true)throw new Error('Adsgram rewarded video was not completed. No reward or progress was added.');return true}
 
 const ADMIN_HUB_BLOCK_ID='int-68419';
