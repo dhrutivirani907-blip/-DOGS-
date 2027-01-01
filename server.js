@@ -398,7 +398,7 @@ app.post('/api/admin/users/credit',requireAdmin,async(req,res)=>{
   await c.query('BEGIN');
   const user=await c.query('SELECT telegram_id,user_code,balance FROM users WHERE telegram_id::text=$1 OR user_code=$1 FOR UPDATE',[telegramId]);
   if(!user.rowCount)throw new Error('Telegram user ID not found.');
-  const updated=await c.query('UPDATE users SET balance=balance+$2 WHERE telegram_id=$1 RETURNING telegram_id,user_code,balance',[telegramId,amount]);
+  const updated=await c.query('UPDATE users SET balance=balance+$2 WHERE telegram_id=$1 RETURNING telegram_id,user_code,balance',[user.rows[0].telegram_id,amount]);
   await c.query('INSERT INTO admin_logs(action,details) VALUES($1,$2)',['admin_balance_credit',JSON.stringify({telegram_id:telegramId,user_code:updated.rows[0].user_code,amount,balance_after:String(updated.rows[0].balance)})]);
   await c.query('COMMIT');
   res.json({success:true,user:{telegram_id:updated.rows[0].telegram_id,user_code:updated.rows[0].user_code,balance:Number(updated.rows[0].balance)},credited:amount});
