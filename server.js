@@ -6,7 +6,7 @@ const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.N
 const BOT_TOKEN=process.env.TELEGRAM_BOT_TOKEN, BOT_USERNAME=(process.env.BOT_USERNAME||'DogsEarnRewardBot').replace(/^@/,'');
 const WEBAPP_URL=process.env.WEBAPP_URL||'https://dogs-e5hm.onrender.com';
 const ADMIN_PASSWORD=process.env.ADMIN_PASSWORD, JWT_SECRET=process.env.JWT_SECRET;
-const AD_REWARD=5,REFERRAL_REWARD=200,MIN_WITHDRAWAL=2000;
+const AD_REWARD=5,REFERRAL_REWARD=200,MIN_WITHDRAWAL=1000;
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024}});
 app.use(helmet({contentSecurityPolicy:false}));app.use(express.json({limit:'1mb'}));app.use('/api',(_req,res,next)=>{res.set('Cache-Control','no-store');next()});
 const authLimiter=rateLimit({windowMs:15*60*1000,max:50,standardHeaders:true,legacyHeaders:false});
