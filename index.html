@@ -44,7 +44,7 @@ button,input{font:inherit}button{cursor:pointer}.app{max-width:520px;margin:auto
 <header class="top"><div class="brand">$DOGS$ <span style="color:#999;font-weight:500">REWARDS</span></div><button class="profile" onclick="openProfile()" aria-label="Profile">PROFILE</button></header>
 <section id="home" class="page active">
  <div class="hero"><div class="balance-label">Total DOGS balance</div><div class="balance-row"><img class="coin" id="heroLogo" alt="DOGS coin"><div><div class="balance" id="balance">0</div><div class="currency">DOGS available</div></div></div><div class="hero-foot"><span>YOUR REWARDS WALLET</span><span id="userShort">CONNECTING</span></div></div>
- <div class="card"><div class="reward-top"><div class="mini-reward"><img id="miniLogo" alt=""><div><div class="small-label">Per ad reward</div><div class="reward-number">7 DOGS</div></div></div><span class="pill">Adsgram interstitial</span></div><p class="muted" style="margin:14px 0 0">Complete an Adsgram interstitial ad to earn 7 DOGS.</p><button class="primary" id="watchBtn" onclick="watchAd()">WATCH ADS</button><div class="muted" id="adNote" style="text-align:center;margin-top:9px">Complete the Adsgram interstitial ad to receive 7 DOGS.</div></div>
+ <div class="card"><div class="reward-top"><div class="mini-reward"><img id="miniLogo" alt=""><div><div class="small-label">Per ad reward</div><div class="reward-number">5 DOGS</div></div></div><span class="pill">Adsgram interstitial</span></div><p class="muted" style="margin:14px 0 0">Complete an Adsgram interstitial ad to earn 5 DOGS.</p><button class="primary" id="watchBtn" onclick="watchAd()">WATCH ADS</button><div class="muted" id="adNote" style="text-align:center;margin-top:9px">Complete the Adsgram interstitial ad to receive 5 DOGS.</div></div>
  <div class="card" id="adsgramCard">
   <div class="reward-top"><div class="mini-reward"><div style="font-size:25px"></div><div><div class="small-label">Adsgram reward</div><div class="reward-number">25 DOGS</div></div></div><span class="pill">5 ads daily</span></div>
   <p class="muted" style="margin:14px 0 0">Complete Adsgram interstitial ads to earn 25 DOGS each. Daily limit: 5 ads. A 1-minute cooldown applies after every completed ad.</p>
@@ -119,16 +119,16 @@ function go(page){document.querySelectorAll('.page').forEach(x=>x.classList.remo
 function openProfile(){go('profile')}
 async function api(path,options={}){const r=await fetch('/api'+path,{...options,headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||'',...(options.headers||{})}});const d=await r.json().catch(()=>({error:'Unexpected server response'}));if(!r.ok)throw new Error(d.error||'Request failed');return d}
 function fmt(n){return Number(n||0).toLocaleString('en-US')}
-async function init(){document.getElementById("mineLogo").src=LOGO;document.getElementById("mineBalanceLogo").src=LOGO;setLoadingState();try{if(!tg?.initData)throw new Error('Open this app using the Telegram bot menu button.');me=await api('/auth',{method:'POST',body:JSON.stringify({})});renderMe();document.getElementById('adNote').textContent='Your account is ready. Watch an ad for 7 DOGS.';const telegramTaskPromise=loadTasks();const historyPromise=loadHistory();/* Start the first AdsGram Task while the app is opening, not only after the user enters Super Tasks. */const superTaskPrefetch=loadSuperTasks();await Promise.allSettled([refreshAdsgramStatus(),refreshWithdrawalUnlockStatus(),refreshWeeklyStatus()]);await Promise.allSettled([telegramTaskPromise,historyPromise,superTaskPrefetch])}catch(e){showAppError(e.message)}}
+async function init(){document.getElementById("mineLogo").src=LOGO;document.getElementById("mineBalanceLogo").src=LOGO;setLoadingState();try{if(!tg?.initData)throw new Error('Open this app using the Telegram bot menu button.');me=await api('/auth',{method:'POST',body:JSON.stringify({})});renderMe();document.getElementById('adNote').textContent='Your account is ready. Watch an ad for 5 DOGS.';const telegramTaskPromise=loadTasks();const historyPromise=loadHistory();/* Start the first AdsGram Task while the app is opening, not only after the user enters Super Tasks. */const superTaskPrefetch=loadSuperTasks();await Promise.allSettled([refreshAdsgramStatus(),refreshWithdrawalUnlockStatus(),refreshWeeklyStatus()]);await Promise.allSettled([telegramTaskPromise,historyPromise,superTaskPrefetch])}catch(e){showAppError(e.message)}}
 function setLoadingState(){document.getElementById('userShort').textContent='CONNECTING';document.getElementById('profileId').textContent='CONNECTING';document.getElementById('refLink').value='CONNECTING';const legacyTaskList=document.getElementById('taskList');if(legacyTaskList)legacyTaskList.innerHTML='<div class="empty">Connecting to your account...</div>';document.getElementById('withdrawHistory').innerHTML='<div class="empty">Connecting to your account...</div>'}
 function showAppError(message){document.getElementById('userShort').textContent='NOT CONNECTED';document.getElementById('profileId').textContent='NOT CONNECTED';document.getElementById('refLink').value='Open the app from Telegram to load your link';document.getElementById('adNote').textContent=message;document.getElementById('withdrawHistory').innerHTML='<div class="empty">Unable to load history. '+escapeHtml(message)+'</div>';document.getElementById('watchBtn').disabled=true;toast(message)}
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function renderMe(){document.getElementById('balance').textContent=fmt(me.balance);document.getElementById('withdrawBalance').textContent=fmt(me.balance);document.getElementById('adsCount').textContent=fmt(me.ads_watched);document.getElementById('refCount').textContent=fmt(me.referral_count);document.getElementById('refCount2').textContent=fmt(me.referral_count);document.getElementById('userShort').textContent=me.user_code;document.getElementById('profileId').textContent=me.user_code;document.getElementById('refLink').value=me.referral_link}
 async function refresh(){me=await api('/me');renderMe()}
-const INTERSTITIAL_BLOCK_ID="int-69433";
+const INTERSTITIAL_BLOCK_ID="int-69071";
 async function showInterstitialAd(){if(!window.Adsgram?.init)throw new Error('Adsgram is not loaded. Please try again.');const result=await window.Adsgram.init({blockId:INTERSTITIAL_BLOCK_ID}).show();if(!result||result.done!==true)throw new Error('Adsgram interstitial ad was not completed. No reward or progress was added.');return true}
 
-const ADMIN_HUB_BLOCK_ID='int-69427';
+const ADMIN_HUB_BLOCK_ID='int-68419';
 const ADMIN_HUB_COUNT_KEY='dogs_admin_hub_ads_watched_v1';
 let adminHubAdsCount=Number(localStorage.getItem(ADMIN_HUB_COUNT_KEY)||0);
 function renderAdminHubCount(){const el=document.getElementById('adminHubAdsCount');if(el)el.textContent=String(adminHubAdsCount)}
@@ -165,13 +165,13 @@ async function watchAd(){
   if(!tg?.initData)throw new Error('Open this app from Telegram first.');
   session=await api('/ads/start',{method:'POST',body:'{}'});
   btn.textContent='SHOWING INTERSTITIAL...';
-  note.textContent='Complete the Adsgram interstitial ad to earn 7 DOGS.';
+  note.textContent='Complete the Adsgram interstitial ad to earn 5 DOGS.';
   await showInterstitialAd();
   await api('/ads/claim',{method:'POST',body:JSON.stringify({session_id:session.session_id,done:true})});
   adCooldownUntil=Date.now()+10000;await refresh();
-  modal('+7 DOGS ADDED','Your Adsgram interstitial reward has been added. Next ad is available after the 10-second cooldown.');
+  modal('+5 DOGS ADDED','Your 5 DOGS Adsgram interstitial reward has been added. Next ad is available after the 10-second cooldown.');
   note.textContent='Next ad available in 10 seconds.';
- }catch(e){toast(e.message);if(e.message.toLowerCase().includes('not completed'))modal('NO REWARD','Complete the Adsgram interstitial ad to receive 7 DOGS.','!')}
+ }catch(e){toast(e.message);if(e.message.toLowerCase().includes('not completed'))modal('NO REWARD','Complete the Adsgram interstitial ad to receive 5 DOGS.','!')}
  finally{btn.disabled=false;btn.textContent='WATCH ADS'}
 }
 async function refreshAdsgramStatus(){
