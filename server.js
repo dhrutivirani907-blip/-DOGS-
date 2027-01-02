@@ -299,6 +299,20 @@ app.post('/api/premium-tasks/start',requireUser,async(req,res)=>{
  }catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message||'Could not start Premium Task.'})}
  finally{c.release()}
 });
+// Cancel a Premium Task session when the user returns before the 45-second minimum.
+// Marking claimed_at makes the session permanently unusable by the claim endpoint.
+app.post('/api/premium-tasks/cancel',requireUser,async(req,res)=>{
+ try{
+  const uid=String(req.tg.id),sessionId=String(req.body.session_id||'');
+  if(!/^[0-9a-f-]{36}$/i.test(sessionId))throw new Error('Invalid task session.');
+  const result=await pool.query(
+   'UPDATE premium_task_sessions SET claimed_at=NOW() WHERE id=$1 AND telegram_id=$2 AND claimed_at IS NULL RETURNING id',
+   [sessionId,uid]
+  );
+  res.json({success:true,cancelled:result.rowCount===1});
+ }catch(e){res.status(400).json({error:e.message||'Could not cancel Premium Task.'})}
+});
+
 app.post('/api/premium-tasks/claim',requireUser,async(req,res)=>{
  const c=await pool.connect();
  try{
