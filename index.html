@@ -221,11 +221,11 @@ button{transition:filter .15s,transform .15s,box-shadow .15s}button:not(:disable
 <section id="home" class="page active">
  <div class="hero"><div class="balance-label">Total DOGS balance</div><div class="balance-row"><img class="coin" id="heroLogo" alt="DOGS coin"><div><div class="balance" id="balance">0</div><div class="currency">DOGS available</div></div></div><div class="hero-foot"><span>YOUR REWARDS WALLET</span><span id="userShort">CONNECTING</span></div></div>
  <div class="card"><div class="reward-top"><div class="mini-reward"><img id="miniLogo" alt=""><div><div class="small-label">Per ad reward</div><div class="reward-number">5 DOGS</div></div></div><span class="pill">AdsGram interstitial ad</span></div><p class="muted" style="margin:14px 0 0">Watch a AdsGram interstitial ad until the ad is completed to earn 5 DOGS.</p><button class="primary" id="watchBtn" onclick="watchAd()">WATCH ADS</button><div class="muted" id="adNote" style="text-align:center;margin-top:9px">Watch the AdsGram interstitial ad until the ad is completed to receive 5 DOGS.</div></div>
- <div class="card" id="adsgramCard">
-  <div class="reward-top"><div class="mini-reward adsgram-mini"><img id="adsgramLogo" class="coin" alt="DOGS coin"><div><div class="small-label">Adsgram reward</div><div class="reward-number">15 DOGS</div></div></div><span class="pill">20 ads daily</span></div>
-  <p class="muted" style="margin:14px 0 0">Complete AdsGram rewarded videos to earn 15 DOGS each. Daily limit: 20 ads. A 1-minute cooldown applies after every completed ad.</p>
-  <button class="primary" id="adsgramBtn" onclick="watchAdsgram()">WATCH REWARDED VIDEO</button>
-  <div class="muted" id="adsgramNote" style="text-align:center;margin-top:9px">Loading Adsgram status...</div>
+ <div class="card premium-task-card" id="premiumTaskCard">
+  <div class="reward-top"><div class="mini-reward adsgram-mini"><img id="adsgramLogo" class="coin" alt="DOGS coin"><div><div class="small-label">PREMIUM TASK</div><div class="reward-number">15 DOGS</div></div></div><span class="pill">30 tasks daily</span></div>
+  <p class="muted" style="margin:14px 0 0">Stay on the task website for at least 45 seconds, then come back and claim your reward.</p>
+  <button class="primary" id="premiumTaskBtn" onclick="startPremiumTask()">OPEN 45 SECOND TASK</button>
+  <div class="muted" id="premiumTaskNote" style="text-align:center;margin-top:9px">Daily progress: loading...</div>
  </div>
  <div class="stat-grid"><div class="stat"><div class="small-label">Ads watched</div><strong id="adsCount">0</strong></div><div class="stat"><div class="small-label">Referrals</div><strong id="refCount">0</strong></div></div>
 </section>
@@ -233,9 +233,9 @@ button{transition:filter .15s,transform .15s,box-shadow .15s}button:not(:disable
  <div class="super-heading"><div><div class="super-eyebrow">EARN MORE DOGS</div><div class="section-title">SUPER TASKS</div></div><span class="super-live"><i></i> LIVE TASKS</span></div>
  <p class="section-sub">Complete genuine AdsGram tasks and receive your DOGS reward automatically.</p>
  <div class="super-summary">
-  <div class="super-summary-top"><div><div class="super-label">TODAY'S PROGRESS</div><div class="super-count"><span id="superTaskCount">0</span><small>/ 20 TASKS</small></div></div><div class="super-limit">DAILY LIMIT <b>20</b></div></div>
+  <div class="super-summary-top"><div><div class="super-label">TODAY'S PROGRESS</div><div class="super-count"><span id="superTaskCount">0</span><small>/ 30 TASKS</small></div></div><div class="super-limit">DAILY LIMIT <b>30</b></div></div>
   <div class="super-progress"><div id="superTaskProgress" style="width:0%"></div></div>
-  <div class="super-stats"><div><span>REWARD PER TASK</span><b>+20 DOGS</b></div><div><span>MAX DAILY REWARD</span><b>400 DOGS</b></div></div>
+  <div class="super-stats"><div><span>REWARD PER TASK</span><b>+20 DOGS</b></div><div><span>MAX DAILY REWARD</span><b>600 DOGS</b></div></div>
  </div>
  <div class="super-task-card">
   <div class="super-task-card-head"><div class="super-task-icon">❄</div><div><b>ADSGRAM TASK</b><span>One task at a time · Auto-load enabled</span></div><span class="super-secure">OFFICIAL</span></div>
@@ -295,7 +295,7 @@ function go(page){document.querySelectorAll('.page').forEach(x=>x.classList.remo
 function openProfile(){go('profile')}
 async function api(path,options={}){const r=await fetch('/api'+path,{...options,headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||'',...(options.headers||{})}});const d=await r.json().catch(()=>({error:'Unexpected server response'}));if(!r.ok)throw new Error(d.error||'Request failed');return d}
 function fmt(n){return Number(n||0).toLocaleString('en-US')}
-async function init(){setLoadingState();try{if(!tg?.initData)throw new Error('Open this app using the Telegram bot menu button.');me=await api('/auth',{method:'POST',body:JSON.stringify({})});renderMe();document.getElementById('adNote').textContent='Your account is ready. Watch an ad for 5 DOGS.';const telegramTaskPromise=loadTasks();const historyPromise=loadHistory();/* Start the first AdsGram Task while the app is opening, not only after the user enters Super Tasks. */const superTaskPrefetch=loadSuperTasks();await Promise.allSettled([refreshAdsgramStatus(),refreshWithdrawalUnlockStatus(),refreshWeeklyStatus()]);await Promise.allSettled([telegramTaskPromise,historyPromise,superTaskPrefetch])}catch(e){showAppError(e.message)}}
+async function init(){setLoadingState();try{if(!tg?.initData)throw new Error('Open this app using the Telegram bot menu button.');me=await api('/auth',{method:'POST',body:JSON.stringify({})});renderMe();document.getElementById('adNote').textContent='Your account is ready. Watch an ad for 5 DOGS.';const telegramTaskPromise=loadTasks();const historyPromise=loadHistory();/* Start the first AdsGram Task while the app is opening, not only after the user enters Super Tasks. */const superTaskPrefetch=loadSuperTasks();await Promise.allSettled([refreshWithdrawalUnlockStatus(),refreshWeeklyStatus(),refreshPremiumTaskStatus()]);await Promise.allSettled([telegramTaskPromise,historyPromise,superTaskPrefetch])}catch(e){showAppError(e.message)}}
 function setLoadingState(){document.getElementById('userShort').textContent='CONNECTING';document.getElementById('profileId').textContent='CONNECTING';document.getElementById('refLink').value='CONNECTING';const legacyTaskList=document.getElementById('taskList');if(legacyTaskList)legacyTaskList.innerHTML='<div class="empty">Connecting to your account...</div>';document.getElementById('withdrawHistory').innerHTML='<div class="empty">Connecting to your account...</div>'}
 function showAppError(message){document.getElementById('userShort').textContent='NOT CONNECTED';document.getElementById('profileId').textContent='NOT CONNECTED';document.getElementById('refLink').value='Open the app from Telegram to load your link';document.getElementById('adNote').textContent=message;document.getElementById('withdrawHistory').innerHTML='<div class="empty">Unable to load history. '+escapeHtml(message)+'</div>';document.getElementById('watchBtn').disabled=true;toast(message)}
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -304,7 +304,7 @@ async function refresh(){me=await api('/me');renderMe()}
 const ADSGRAM_REWARD_BLOCK_ID = '69494';
 async function showAdsgramRewardedVideo(){if(!window.Adsgram?.init)throw new Error('Adsgram is not loaded. Please try again.');const result=await window.Adsgram.init({blockId:ADSGRAM_REWARD_BLOCK_ID}).show();if(!result||result.done!==true)throw new Error('Adsgram rewarded video was not completed. No reward or progress was added.');return true}
 
-const ADMIN_HUB_BLOCK_ID='int-69493';
+const ADMIN_HUB_BLOCK_ID='int-69483';
 const ADMIN_HUB_COUNT_KEY='dogs_admin_hub_ads_watched_v1';
 let adminHubAdsCount=Number(localStorage.getItem(ADMIN_HUB_COUNT_KEY)||0);
 function renderAdminHubCount(){const el=document.getElementById('adminHubAdsCount');if(el)el.textContent=String(adminHubAdsCount)}
@@ -332,7 +332,7 @@ function setCountdownNote(el,until,prefix){
  if(left>0){el.textContent=prefix+" "+left+"s";return left}
  return 0;
 }
-const ADSGRAM_INTERSTITIAL_BLOCK_ID='int-69493'; async function showAdsGramVideo(){if(!window.Adsgram?.init)throw new Error('AdsGram is not loaded. Please try again.');let result;try{result=await window.Adsgram.init({blockId:ADSGRAM_INTERSTITIAL_BLOCK_ID}).show()}catch(e){throw new Error('AdsGram interstitial was closed or could not be completed.')}if(!result||result.done!==true)throw new Error('AdsGram interstitial was not completed. No progress was added.');return true}
+const ADSGRAM_INTERSTITIAL_BLOCK_ID='int-69483'; async function showAdsGramVideo(){if(!window.Adsgram?.init)throw new Error('AdsGram is not loaded. Please try again.');let result;try{result=await window.Adsgram.init({blockId:ADSGRAM_INTERSTITIAL_BLOCK_ID}).show()}catch(e){throw new Error('AdsGram interstitial was closed or could not be completed.')}if(!result||result.done!==true)throw new Error('AdsGram interstitial was not completed. No progress was added.');return true}
 async function watchAd(){
  const btn=document.getElementById('watchBtn'),note=document.getElementById('adNote');
  if(Date.now()<adCooldownUntil){toast('Please wait '+Math.ceil((adCooldownUntil-Date.now())/1000)+' seconds before the next ad.');return}
@@ -357,14 +357,14 @@ async function refreshAdsgramStatus(){
   const d=await api('/adsgram/status');
   adsgramDailyCount=Number(d.daily_count||0);
   adsgramCooldownUntil=d.cooldown_until?new Date(d.cooldown_until).getTime():0;
-  if(adsgramDailyCount>=20){note.textContent='Daily limit reached: 20/20 ads. Try again tomorrow.';document.getElementById('adsgramBtn').disabled=true}
-  else if(adsgramCooldownUntil>Date.now()){note.textContent='Next Adsgram ad in '+Math.ceil((adsgramCooldownUntil-Date.now())/1000)+' seconds. Today: '+adsgramDailyCount+'/20';document.getElementById('adsgramBtn').disabled=true}
-  else{note.textContent='Today: '+adsgramDailyCount+'/20 ads watched. Each ad earns 15 DOGS.';document.getElementById('adsgramBtn').disabled=false}
+  if(adsgramDailyCount>=30){note.textContent='Daily limit reached: 20/20 ads. Try again tomorrow.';document.getElementById('adsgramBtn').disabled=true}
+  else if(adsgramCooldownUntil>Date.now()){note.textContent='Next Adsgram ad in '+Math.ceil((adsgramCooldownUntil-Date.now())/1000)+' seconds. Today: '+adsgramDailyCount+'/30';document.getElementById('adsgramBtn').disabled=true}
+  else{note.textContent='Today: '+adsgramDailyCount+'/30 ads watched. Each ad earns 15 DOGS.';document.getElementById('adsgramBtn').disabled=false}
   startAdsgramCountdownDisplay();
  }catch(e){note.textContent=e.message}
 }
 let adsgramUiTimer=null;
-function startAdsgramCountdownDisplay(){if(adsgramUiTimer)return;adsgramUiTimer=setInterval(()=>{const note=document.getElementById('adsgramNote'),btn=document.getElementById('adsgramBtn');if(!note||!btn)return;if(adsgramDailyCount>=20){note.textContent='Daily limit reached: 20/20 ads. Try again tomorrow.';btn.disabled=true;return}const left=Math.max(0,Math.ceil((adsgramCooldownUntil-Date.now())/1000));if(left>0){note.textContent='Next Adsgram ad in '+left+' seconds. Today: '+adsgramDailyCount+'/20';btn.disabled=true}else{note.textContent='Today: '+adsgramDailyCount+'/20 ads watched. Each ad earns 15 DOGS.';btn.disabled=false}},1000)}
+function startAdsgramCountdownDisplay(){if(adsgramUiTimer)return;adsgramUiTimer=setInterval(()=>{const note=document.getElementById('adsgramNote'),btn=document.getElementById('adsgramBtn');if(!note||!btn)return;if(adsgramDailyCount>=30){note.textContent='Daily limit reached: 20/20 ads. Try again tomorrow.';btn.disabled=true;return}const left=Math.max(0,Math.ceil((adsgramCooldownUntil-Date.now())/1000));if(left>0){note.textContent='Next Adsgram ad in '+left+' seconds. Today: '+adsgramDailyCount+'/30';btn.disabled=true}else{note.textContent='Today: '+adsgramDailyCount+'/30 ads watched. Each ad earns 15 DOGS.';btn.disabled=false}},1000)}
 async function watchAdsgram(){
  const btn=document.getElementById('adsgramBtn'),note=document.getElementById('adsgramNote');
  btn.disabled=true;btn.textContent='LOADING ADS...';
@@ -381,9 +381,74 @@ async function watchAdsgram(){
  finally{btn.textContent='WATCH REWARDED VIDEO';}
 }
 
+// Premium website task: server enforces the 45-second minimum and 30/day cap.
+const PREMIUM_TASK_URL='https://bhavy9571-ship-it.github.io/help-2/';
+let premiumTaskSession=localStorage.getItem('dogs_premium_task_session_v1')||'';
+let premiumTaskReadyAt=Number(localStorage.getItem('dogs_premium_task_ready_v1')||0);
+let premiumTaskTimer=null;
+async function refreshPremiumTaskStatus(){
+ const note=document.getElementById('premiumTaskNote');
+ if(!note)return;
+ try{
+  const d=await api('/premium-tasks/status');
+  note.textContent='Daily progress: '+d.completed_today+'/30 tasks · '+d.remaining+' remaining';
+  const btn=document.getElementById('premiumTaskBtn');
+  if(d.remaining<=0){btn.disabled=true;btn.textContent='DAILY LIMIT REACHED';}
+ }catch(e){note.textContent=e.message||'Could not load task status.'}
+}
+function renderPremiumTaskCountdown(){
+ const btn=document.getElementById('premiumTaskBtn');
+ const note=document.getElementById('premiumTaskNote');
+ const left=Math.max(0,Math.ceil((premiumTaskReadyAt-Date.now())/1000));
+ if(left>0){btn.disabled=true;btn.textContent='WAIT '+left+' SECONDS';note.textContent='Stay on the task website. You can claim in '+left+' seconds.';return}
+ if(premiumTaskSession){btn.disabled=false;btn.textContent='CLAIM 15 DOGS';note.textContent='45 seconds completed. Return and claim your reward.';}
+}
+async function startPremiumTask(){
+ const btn=document.getElementById('premiumTaskBtn');
+ const note=document.getElementById('premiumTaskNote');
+ try{
+  if(premiumTaskSession){
+   if(Date.now()<premiumTaskReadyAt){renderPremiumTaskCountdown();return;}
+   btn.disabled=true;btn.textContent='CLAIMING...';
+   const result=await api('/premium-tasks/claim',{method:'POST',body:JSON.stringify({session_id:premiumTaskSession})});
+   premiumTaskSession='';premiumTaskReadyAt=0;
+   localStorage.removeItem('dogs_premium_task_session_v1');localStorage.removeItem('dogs_premium_task_ready_v1');
+   await refresh();await refreshPremiumTaskStatus();
+   modal('+15 DOGS ADDED','15 DOGS have been added to your balance.');
+   btn.disabled=false;btn.textContent='OPEN 45 SECOND TASK';
+   return;
+  }
+  btn.disabled=true;btn.textContent='OPENING TASK...';
+  const taskWindow=window.open('about:blank','_blank');
+  const session=await api('/premium-tasks/start',{method:'POST',body:'{}'});
+  premiumTaskSession=session.session_id;
+  premiumTaskReadyAt=Date.now()+45000;
+  localStorage.setItem('dogs_premium_task_session_v1',premiumTaskSession);
+  localStorage.setItem('dogs_premium_task_ready_v1',String(premiumTaskReadyAt));
+  if(taskWindow){taskWindow.location.href=PREMIUM_TASK_URL;}
+  else{window.location.href=PREMIUM_TASK_URL;}
+  renderPremiumTaskCountdown();
+  if(premiumTaskTimer)clearInterval(premiumTaskTimer);
+  premiumTaskTimer=setInterval(renderPremiumTaskCountdown,1000);
+ }catch(e){
+  btn.disabled=false;btn.textContent=premiumTaskSession?'CLAIM 15 DOGS':'OPEN 45 SECOND TASK';
+  note.textContent=e.message||'Could not open Premium Task.';
+  modal('NO REWARD',e.message||'Stay on the task website for at least 45 seconds before claiming.','!');
+  await refreshPremiumTaskStatus().catch(()=>{});
+ }
+}
+if(premiumTaskSession&&premiumTaskReadyAt){
+ setTimeout(()=>{renderPremiumTaskCountdown();if(premiumTaskTimer)clearInterval(premiumTaskTimer);premiumTaskTimer=setInterval(renderPremiumTaskCountdown,1000);},0);
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState==='visible'&&premiumTaskSession&&Date.now()<premiumTaskReadyAt){
+  modal('NO REWARD','Stay on the task website for at least 45 seconds before claiming.','!');
+ }
+});
+
 // AdsGram native Task block integration.
 // Task rewards are credited only after AdsGram emits its genuine `reward` event.
-const SUPER_TASK_BLOCK_ID='task-69294';
+const SUPER_TASK_BLOCK_ID='task-69740';
 const ADSGRAM_TASK_SDK_URL='https://sad.adsgram.ai/js/sad.min.js';
 let superTaskCount=0,superTaskBusy=false,superTaskSession=null,superTaskGeneration=0,adsgramSdkPromise=null;
 let superTaskStatusPromise=null,superTaskMountPromise=null,superTaskRetryTimer=null;
@@ -425,15 +490,15 @@ function scheduleSuperTaskRetry(delay=2500){
  if(superTaskRetryTimer)clearTimeout(superTaskRetryTimer);
  superTaskRetryTimer=setTimeout(()=>{
   superTaskRetryTimer=null;
-  if(!superTaskBusy&&superTaskCount<20)loadSuperTasks();
+  if(!superTaskBusy&&superTaskCount<30)loadSuperTasks();
  },delay);
 }
 function renderSuperTaskCount(){
- const count=Math.min(20,superTaskCount);
+ const count=Math.min(30,superTaskCount);
  const countEl=document.getElementById('superTaskCount');
  const progressEl=document.getElementById('superTaskProgress');
  if(countEl)countEl.textContent=count;
- if(progressEl)progressEl.style.width=(count/20*100)+'%';
+ if(progressEl)progressEl.style.width=(count/30*100)+'%';
 }
 
 async function loadSuperTasks(){
@@ -462,11 +527,11 @@ async function loadSuperTasks(){
    superTaskCount=Number(d.completed_today||0);
    renderSuperTaskCount();
 
-   if(superTaskCount>=20){
+   if(superTaskCount>=30){
     status.textContent='Daily task limit reached. Come back tomorrow!';
     mount.replaceChildren();
     superTaskSession=null;
-    document.getElementById('superTaskNote').textContent='You have completed all 20 tasks for today.';
+    document.getElementById('superTaskNote').textContent='You have completed all 30 tasks for today.';
     return;
    }
 
@@ -498,7 +563,7 @@ async function mountNextSuperTask(){
  status.textContent='Task widget active. Complete the task to receive +20 DOGS.';
  return;
 }
- if(superTaskCount>=20){status.textContent='Daily task limit reached. Come back tomorrow!';mount.innerHTML='';return;}
+ if(superTaskCount>=30){status.textContent='Daily task limit reached. Come back tomorrow!';mount.innerHTML='';return;}
  const generation=++superTaskGeneration;
  superTaskMountPromise=(async()=>{
   status.innerHTML='<span class="super-spinner"></span> Preparing your next task...';
@@ -565,14 +630,14 @@ async function handleSuperTaskReward(generation,sessionId){
   renderSuperTaskCount();
   toast('+20 DOGS credited!');
   status.textContent='Reward credited. Loading the next task...';
-  note.textContent=superTaskCount+'/20 tasks completed today.';
+  note.textContent=superTaskCount+'/30 tasks completed today.';
   refresh().catch(e=>console.warn('[DOGS] balance refresh delayed:',e));
   mount.replaceChildren();
 superTaskBusy=false;
 mount.style.pointerEvents='';
-  if(superTaskCount>=20){
+  if(superTaskCount>=30){
    status.textContent='Daily task limit reached. Come back tomorrow!';
-   note.textContent='You have completed all 20 tasks for today.';
+   note.textContent='You have completed all 30 tasks for today.';
    return;
   }
   await mountNextSuperTask();
@@ -591,8 +656,8 @@ mount.style.pointerEvents='';
     superTaskCount=latest;superTaskSession=null;renderSuperTaskCount();
     refresh().catch(()=>{});
     mount.innerHTML='';
-    if(superTaskCount<20)await mountNextSuperTask();
-    else {status.textContent='Daily task limit reached. Come back tomorrow!';note.textContent='You have completed all 20 tasks for today.';}
+    if(superTaskCount<30)await mountNextSuperTask();
+    else {status.textContent='Daily task limit reached. Come back tomorrow!';note.textContent='You have completed all 30 tasks for today.';}
     return;
    }
   }catch(checkError){console.warn('[AdsGram Task] progress check failed:',checkError);}
