@@ -135,11 +135,15 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawal_ads_active_started_at TIME
 CREATE TABLE IF NOT EXISTS withdrawal_ads_sessions(id UUID PRIMARY KEY,telegram_id BIGINT NOT NULL REFERENCES users(telegram_id),started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),claimed BOOLEAN NOT NULL DEFAULT FALSE,claimed_at TIMESTAMPTZ);
 
 -- AdsGram native Task block rewards: daily India-time quota and one-time sessions.
-CREATE TABLE IF NOT EXISTS adsgram_task_daily(telegram_id BIGINT NOT NULL REFERENCES users(telegram_id),task_day DATE NOT NULL,completed_count INTEGER NOT NULL DEFAULT 0 CHECK(completed_count BETWEEN 0 AND 20),PRIMARY KEY(telegram_id,task_day));
+CREATE TABLE IF NOT EXISTS adsgram_task_daily(telegram_id BIGINT NOT NULL REFERENCES users(telegram_id),task_day DATE NOT NULL,completed_count INTEGER NOT NULL DEFAULT 0 CHECK(completed_count BETWEEN 0 AND 30),PRIMARY KEY(telegram_id,task_day));
 -- Existing installations may already have these tables from an earlier task-system version.
 -- CREATE TABLE IF NOT EXISTS does not add columns to an existing table, so migrate them explicitly.
 ALTER TABLE adsgram_task_daily ADD COLUMN IF NOT EXISTS task_day DATE;
 ALTER TABLE adsgram_task_daily ADD COLUMN IF NOT EXISTS completed_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE adsgram_task_daily DROP CONSTRAINT IF EXISTS adsgram_task_daily_completed_count_check;
+ALTER TABLE adsgram_task_daily ADD CONSTRAINT adsgram_task_daily_completed_count_check CHECK(completed_count BETWEEN 0 AND 30);
+CREATE TABLE IF NOT EXISTS premium_task_daily(telegram_id BIGINT NOT NULL REFERENCES users(telegram_id),task_day DATE NOT NULL,completed_count INTEGER NOT NULL DEFAULT 0 CHECK(completed_count BETWEEN 0 AND 30),PRIMARY KEY(telegram_id,task_day));
+CREATE TABLE IF NOT EXISTS premium_task_sessions(id UUID PRIMARY KEY,telegram_id BIGINT NOT NULL REFERENCES users(telegram_id),task_day DATE NOT NULL,started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),claimed_at TIMESTAMPTZ);
 CREATE TABLE IF NOT EXISTS adsgram_task_sessions(id UUID PRIMARY KEY,telegram_id BIGINT NOT NULL REFERENCES users(telegram_id),task_day DATE NOT NULL,started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),claimed_at TIMESTAMPTZ);
 ALTER TABLE adsgram_task_sessions ADD COLUMN IF NOT EXISTS task_day DATE;
 ALTER TABLE adsgram_task_sessions ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
@@ -187,7 +191,7 @@ app.get('/api/super-tasks/status',requireUser,async(req,res)=>{
   const uid=String(req.tg.id);
   const q=await pool.query(`SELECT completed_count FROM adsgram_task_daily WHERE telegram_id=$1 AND task_day=(NOW() AT TIME ZONE 'Asia/Kolkata')::date`,[uid]);
   const completed=Number(q.rows[0]?.completed_count||0);
-  res.json({completed_today:completed,daily_limit:20,reward:20,remaining:Math.max(0,20-completed)});
+  res.json({completed_today:completed,daily_limit:30,reward:20,remaining:Math.max(0,30-completed)});
  }catch(e){res.status(500).json({error:'Could not load Super Tasks status.'})}
 });
 app.post('/api/super-tasks/session',requireUser,async(req,res)=>{
@@ -201,7 +205,7 @@ app.post('/api/super-tasks/session',requireUser,async(req,res)=>{
   const taskDay=day.rows[0].task_day;
   await c.query('INSERT INTO adsgram_task_daily(telegram_id,task_day,completed_count) VALUES($1,$2,0) ON CONFLICT(telegram_id,task_day) DO NOTHING',[uid,taskDay]);
   const q=await c.query('SELECT completed_count FROM adsgram_task_daily WHERE telegram_id=$1 AND task_day=$2 FOR UPDATE',[uid,taskDay]);
-  if(Number(q.rows[0].completed_count)>=20)throw new Error('Daily Super Tasks limit reached (20 tasks). Come back tomorrow.');
+  if(Number(q.rows[0].completed_count)>=30)throw new Error('Daily Super Tasks limit reached (30 tasks). Come back tomorrow.');
   // Reuse an existing unclaimed session instead of creating another active row.
   // This is compatible with the database's one-active-session-per-user index.
   let active=await c.query(
@@ -234,7 +238,7 @@ app.post('/api/super-tasks/session',requireUser,async(req,res)=>{
    }
   }
   await c.query('COMMIT');
-  res.json({session_id:id,completed_today:Number(q.rows[0].completed_count),daily_limit:20});
+  res.json({session_id:id,completed_today:Number(q.rows[0].completed_count),daily_limit:30});
  }catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message||'Could not prepare the next task.'})}
  finally{c.release()}
 });
@@ -254,7 +258,7 @@ app.post('/api/super-tasks/claim',requireUser,async(req,res)=>{
   await c.query('INSERT INTO adsgram_task_daily(telegram_id,task_day,completed_count) VALUES($1,$2,0) ON CONFLICT(telegram_id,task_day) DO NOTHING',[uid,taskDay]);
   const daily=await c.query('SELECT completed_count FROM adsgram_task_daily WHERE telegram_id=$1 AND task_day=$2 FOR UPDATE',[uid,taskDay]);
   const count=Number(daily.rows[0].completed_count||0);
-  if(count>=20)throw new Error('Daily Super Tasks limit reached (20 tasks).');
+  if(count>=30)throw new Error('Daily Super Tasks limit reached (30 tasks).');
   const updated=await c.query('UPDATE adsgram_task_sessions SET claimed_at=NOW() WHERE id=$1 AND claimed_at IS NULL RETURNING id',[sessionId]);
   if(!updated.rowCount)throw new Error('This task reward was already claimed.');
   await c.query('UPDATE adsgram_task_daily SET completed_count=completed_count+1 WHERE telegram_id=$1 AND task_day=$2',[uid,taskDay]);
@@ -262,8 +266,68 @@ app.post('/api/super-tasks/claim',requireUser,async(req,res)=>{
   const final=await c.query('SELECT completed_count FROM adsgram_task_daily WHERE telegram_id=$1 AND task_day=$2',[uid,taskDay]);
   await c.query('INSERT INTO admin_logs(action,details) VALUES($1,$2)',['adsgram_task_reward',JSON.stringify({telegram_id:uid,session_id:sessionId,reward:20,completed_today:Number(final.rows[0].completed_count)})]);
   await c.query('COMMIT');
-  res.json({success:true,reward:20,balance:Number(user.rows[0].balance),completed_today:Number(final.rows[0].completed_count),daily_limit:20,remaining:Math.max(0,20-Number(final.rows[0].completed_count))});
+  res.json({success:true,reward:20,balance:Number(user.rows[0].balance),completed_today:Number(final.rows[0].completed_count),daily_limit:30,remaining:Math.max(0,30-Number(final.rows[0].completed_count))});
  }catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message||'Could not credit Super Task reward.'})}
+ finally{c.release()}
+});
+
+// Premium website tasks: server-side 45-second minimum and India-time daily limit.
+app.get('/api/premium-tasks/status',requireUser,async(req,res)=>{
+ try{
+  const uid=String(req.tg.id);
+  const q=await pool.query("SELECT completed_count FROM premium_task_daily WHERE telegram_id=$1 AND task_day=(NOW() AT TIME ZONE 'Asia/Kolkata')::date",[uid]);
+  const completed=Number(q.rows[0]?.completed_count||0);
+  res.json({completed_today:completed,daily_limit:30,reward:15,remaining:Math.max(0,30-completed)});
+ }catch(e){res.status(500).json({error:'Could not load Premium Task status.'})}
+});
+app.post('/api/premium-tasks/start',requireUser,async(req,res)=>{
+ const c=await pool.connect();
+ try{
+  await c.query('BEGIN');
+  const uid=String(req.tg.id);
+  const u=await c.query('SELECT is_banned FROM users WHERE telegram_id=$1 FOR UPDATE',[uid]);
+  if(!u.rowCount||u.rows[0].is_banned)throw new Error('Account unavailable.');
+  const day=await c.query("SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS task_day");
+  const taskDay=day.rows[0].task_day;
+  await c.query('INSERT INTO premium_task_daily(telegram_id,task_day,completed_count) VALUES($1,$2,0) ON CONFLICT(telegram_id,task_day) DO NOTHING',[uid,taskDay]);
+  const q=await c.query('SELECT completed_count FROM premium_task_daily WHERE telegram_id=$1 AND task_day=$2 FOR UPDATE',[uid,taskDay]);
+  if(Number(q.rows[0].completed_count)>=30)throw new Error('Daily Premium Task limit reached (30 tasks). Come back tomorrow.');
+  const id=crypto.randomUUID();
+  await c.query('INSERT INTO premium_task_sessions(id,telegram_id,task_day) VALUES($1,$2,$3)',[id,uid,taskDay]);
+  await c.query('COMMIT');
+  res.json({session_id:id,started_at:Date.now(),minimum_seconds:45});
+ }catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message||'Could not start Premium Task.'})}
+ finally{c.release()}
+});
+app.post('/api/premium-tasks/claim',requireUser,async(req,res)=>{
+ const c=await pool.connect();
+ try{
+  await c.query('BEGIN');
+  const uid=String(req.tg.id),sessionId=String(req.body.session_id||'');
+  if(!/^[0-9a-f-]{36}$/i.test(sessionId))throw new Error('Invalid task session. Please start again.');
+  const u=await c.query('SELECT is_banned FROM users WHERE telegram_id=$1 FOR UPDATE',[uid]);
+  if(!u.rowCount||u.rows[0].is_banned)throw new Error('Account unavailable.');
+  const q=await c.query('SELECT * FROM premium_task_sessions WHERE id=$1 AND telegram_id=$2 FOR UPDATE',[sessionId,uid]);
+  if(!q.rowCount||q.rows[0].claimed_at)throw new Error('This Premium Task was already claimed or expired.');
+  const session=q.rows[0];
+  const elapsed=(Date.now()-new Date(session.started_at).getTime())/1000;
+  if(elapsed<45)throw new Error('Stay on the task website for at least 45 seconds before claiming.');
+  const today=await c.query("SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS task_day");
+  const taskDay=today.rows[0].task_day;
+  if(String(session.task_day)!==String(taskDay))throw new Error('This task belongs to a previous day. Start a new task.');
+  await c.query('INSERT INTO premium_task_daily(telegram_id,task_day,completed_count) VALUES($1,$2,0) ON CONFLICT(telegram_id,task_day) DO NOTHING',[uid,taskDay]);
+  const daily=await c.query('SELECT completed_count FROM premium_task_daily WHERE telegram_id=$1 AND task_day=$2 FOR UPDATE',[uid,taskDay]);
+  const count=Number(daily.rows[0].completed_count||0);
+  if(count>=30)throw new Error('Daily Premium Task limit reached (30 tasks).');
+  const updated=await c.query('UPDATE premium_task_sessions SET claimed_at=NOW() WHERE id=$1 AND claimed_at IS NULL RETURNING id',[sessionId]);
+  if(!updated.rowCount)throw new Error('This Premium Task was already claimed.');
+  await c.query('UPDATE premium_task_daily SET completed_count=completed_count+1 WHERE telegram_id=$1 AND task_day=$2',[uid,taskDay]);
+  const user=await c.query('UPDATE users SET balance=balance+15 WHERE telegram_id=$1 RETURNING balance',[uid]);
+  const final=await c.query('SELECT completed_count FROM premium_task_daily WHERE telegram_id=$1 AND task_day=$2',[uid,taskDay]);
+  await c.query('INSERT INTO admin_logs(action,details) VALUES($1,$2)',['premium_website_task_reward',JSON.stringify({telegram_id:uid,session_id:sessionId,reward:15,completed_today:Number(final.rows[0].completed_count)})]);
+  await c.query('COMMIT');
+  res.json({success:true,reward:15,balance:Number(user.rows[0].balance),completed_today:Number(final.rows[0].completed_count),daily_limit:30});
+ }catch(e){await c.query('ROLLBACK');res.status(400).json({error:e.message||'Could not claim Premium Task reward.'})}
  finally{c.release()}
 });
 
