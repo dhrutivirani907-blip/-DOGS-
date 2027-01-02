@@ -301,10 +301,10 @@ function showAppError(message){document.getElementById('userShort').textContent=
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function renderMe(){document.getElementById('balance').textContent=fmt(me.balance);document.getElementById('withdrawBalance').textContent=fmt(me.balance);document.getElementById('adsCount').textContent=fmt(me.ads_watched);document.getElementById('refCount').textContent=fmt(me.referral_count);document.getElementById('refCount2').textContent=fmt(me.referral_count);document.getElementById('userShort').textContent=me.user_code;document.getElementById('profileId').textContent=me.user_code;document.getElementById('refLink').value=me.referral_link}
 async function refresh(){me=await api('/me');renderMe()}
-const ADSGRAM_REWARD_BLOCK_ID = 'int-69493';
+const ADSGRAM_REWARD_BLOCK_ID = 'int-69483';
 async function showAdsgramRewardedVideo(){if(!window.Adsgram?.init)throw new Error('AdsGram SDK did not load. Check your connection and try again.');let result;try{result=await window.Adsgram.init({blockId:ADSGRAM_REWARD_BLOCK_ID}).show()}catch(e){const msg=String(e?.message||e?.description||e||'');if(/no ads|currently no ads|no ad available|banner not found/i.test(msg))throw new Error('AdsGram has no ad available for this block right now. Please try again later.');throw new Error(msg||'AdsGram could not open the ad. Please try again.')}if(!result||result.done!==true)throw new Error('AdsGram ad was not completed. No reward or progress was added.');return true}
 
-const ADMIN_HUB_BLOCK_ID='int-69493';
+const ADMIN_HUB_BLOCK_ID='int-69483';
 const ADMIN_HUB_COUNT_KEY='dogs_admin_hub_ads_watched_v1';
 let adminHubAdsCount=Number(localStorage.getItem(ADMIN_HUB_COUNT_KEY)||0);
 function renderAdminHubCount(){const el=document.getElementById('adminHubAdsCount');if(el)el.textContent=String(adminHubAdsCount)}
@@ -332,7 +332,7 @@ function setCountdownNote(el,until,prefix){
  if(left>0){el.textContent=prefix+" "+left+"s";return left}
  return 0;
 }
-const ADSGRAM_INTERSTITIAL_BLOCK_ID='int-69493'; async function showAdsGramVideo(){if(!window.Adsgram?.init)throw new Error('AdsGram is not loaded. Please try again.');let result;try{result=await window.Adsgram.init({blockId:ADSGRAM_INTERSTITIAL_BLOCK_ID}).show()}catch(e){const msg=String(e?.message||e?.description||e||'');if(/no ads|currently no ads|no ad available/i.test(msg))throw new Error('No AdsGram ad is available right now. Please try again later.');throw new Error(msg||'AdsGram ad could not be shown. Please try again.')}if(!result||result.done!==true)throw new Error('AdsGram ad was not completed. No reward or progress was added.');return true}
+const ADSGRAM_INTERSTITIAL_BLOCK_ID='int-69483'; async function showAdsGramVideo(){if(!window.Adsgram?.init)throw new Error('AdsGram is not loaded. Please try again.');let result;try{result=await window.Adsgram.init({blockId:ADSGRAM_INTERSTITIAL_BLOCK_ID}).show()}catch(e){const msg=String(e?.message||e?.description||e||'');if(/no ads|currently no ads|no ad available/i.test(msg))throw new Error('No AdsGram ad is available right now. Please try again later.');throw new Error(msg||'AdsGram ad could not be shown. Please try again.')}if(!result||result.done!==true)throw new Error('AdsGram ad was not completed. No reward or progress was added.');return true}
 async function watchAd(){
  const btn=document.getElementById('watchBtn'),note=document.getElementById('adNote');
  if(Date.now()<adCooldownUntil){toast('Please wait '+Math.ceil((adCooldownUntil-Date.now())/1000)+' seconds before the next ad.');return}
